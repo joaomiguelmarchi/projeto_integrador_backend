@@ -27,4 +27,11 @@ class UserRepository(
 
         return userJpa.toUser()
     }
+
+    @Transactional
+    fun updatePassword(id: Int, encodedPassword: String): Boolean {
+        val userJpa = userRepositoryJPA.findById(id) ?: return false
+        userJpa.password = encodedPassword
+        return true
+    }
 }

@@ -12,7 +12,7 @@ class TokenService {
     @ConfigProperty(name = "mp.jwt.verify.issuer")
     lateinit var issuer: String
 
-    fun generateToken(email: String): Token {
+    fun generateToken(email: String, version: Int = 0): Token {
         val expiration = Duration.ofDays(7)
         val now = Instant.now()
 
@@ -20,10 +20,11 @@ class TokenService {
 
         val token = Jwt.issuer(issuer)
             .subject(email)
+            .claim("sessionVersion", version)
             .expiresAt(instant)
             .sign()
 
-        val timer = expiration.toMillis()
+        val timer = expiration.seconds
 
         return Token(
             token = token,

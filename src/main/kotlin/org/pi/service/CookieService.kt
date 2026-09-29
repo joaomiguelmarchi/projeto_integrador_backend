@@ -17,6 +17,9 @@ class CookieService {
         .value("")
         .path("/")
         .maxAge(0)
+        .httpOnly(true)
+        .secure(secureCookie)
+        .sameSite(NewCookie.SameSite.STRICT)
         .build()
 
     fun generateCookieFromToken(token: Token): NewCookie = NewCookie.Builder(cookieName)

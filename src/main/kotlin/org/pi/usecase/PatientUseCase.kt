@@ -1,142 +1,48 @@
 package org.pi.usecase
 
 import jakarta.enterprise.context.ApplicationScoped
+import jakarta.transaction.Transactional
 import org.pi.model.Patient
 import org.pi.repository.PatientRepository
+import org.pi.repository.PatientRepositoryJPA
+import org.pi.utils.*
 import org.pi.utils.entities.DefaultResponse
-import org.pi.utils.functions.ADDRESSES_NUMBER_IS_EMPTY
-import org.pi.utils.functions.ADDRESS_IS_EMPTY
-import org.pi.utils.functions.AGE_IS_EMPTY
-import org.pi.utils.functions.BIRTHDAY_IS_EMPTY
-import org.pi.utils.functions.DOCUMENT_IS_EMPTY
-import org.pi.utils.functions.EMAIL_IS_EMPTY
-import org.pi.utils.functions.NAME_IS_EMPTY
-import org.pi.utils.functions.RESPONSIBLE_IS_EMPTY
-import org.pi.utils.functions.SEX_IS_EMPTY
-import org.pi.utils.functions.UNEXPECTED
 
 @ApplicationScoped
-class PatientUseCase(
-    private val patientRepository: PatientRepository,
-) {
+class PatientUseCase(private val patientRepository: PatientRepository, private val jpa: PatientRepositoryJPA) {
+    @Transactional
     fun insertPatient(patient: Patient): DefaultResponse<Patient> {
-        try {
-
-            if (patient.name?.isEmpty() ?: true) {
-                return DefaultResponse(
-                    error = NAME_IS_EMPTY,
-                )
-            }
-
-            if (patient.name?.isEmpty() ?: true) {
-                return DefaultResponse(
-                    error = NAME_IS_EMPTY,
-                )
-            }
-
-            if (patient.email?.isEmpty() ?: true) {
-                return DefaultResponse(
-                    error = EMAIL_IS_EMPTY,
-                )
-            }
-
-            if (patient.birthday == null) {
-                return DefaultResponse(
-                    error = BIRTHDAY_IS_EMPTY,
-                )
-            }
-
-            if (patient.age == null || patient.age == 0) {
-                return DefaultResponse(
-                    error = AGE_IS_EMPTY,
-                )
-            }
-
-            if (patient.sex?.isEmpty() ?: true) {
-                return DefaultResponse(
-                    error = SEX_IS_EMPTY,
-                )
-            }
-
-            if (patient.responsible?.isEmpty() ?: true) {
-                return DefaultResponse(
-                    error = RESPONSIBLE_IS_EMPTY,
-                )
-            }
-
-            if (patient.document?.isEmpty() ?: true) {
-                return DefaultResponse(
-                    error = DOCUMENT_IS_EMPTY,
-                )
-            }
-
-            if (patient.address?.isEmpty() ?: true) {
-                return DefaultResponse(
-                    error = ADDRESS_IS_EMPTY,
-                )
-            }
-
-            if (patient.addressesNumber?.isEmpty() ?: true) {
-                return DefaultResponse(
-                    error = ADDRESSES_NUMBER_IS_EMPTY,
-                )
-            }
-
-            val patient = patientRepository.insertNewPatient(patient)
-
-            return DefaultResponse(patient)
-        } catch (e: Exception) {
-            return DefaultResponse(
-                error = UNEXPECTED
-            )
-        }
+        patient.id = null
+        patient.statusCode = 0
+        validate(patient)
+        return DefaultResponse(patientRepository.insertNewPatient(patient))
     }
-
-    fun list(): DefaultResponse<List<Patient>> {
-        try {
-            val patients = patientRepository.findAllPatients()
-
-            return DefaultResponse(patients)
-        } catch (e: Exception) {
-            return DefaultResponse(
-                error = UNEXPECTED
-            )
-        }
-    }
-
-    fun details(id: Int): DefaultResponse<Patient> {
-        try {
-            val patient = patientRepository.findPatientById(id)
-
-            return DefaultResponse(patient)
-        } catch (e: Exception) {
-            return DefaultResponse(
-                error = UNEXPECTED
-            )
-        }
-    }
-
+    fun list() = DefaultResponse(patientRepository.findAllPatients().sortedByDescending { it.id })
+    fun details(id: Int) = DefaultResponse(patientRepository.findPatientById(id) ?: missing("Paciente"))
+    @Transactional
     fun edit(patient: Patient): DefaultResponse<Patient> {
-        try {
-            val patient = patientRepository.updatePatient(patient)
-
-            return DefaultResponse(patient)
-        } catch (e: Exception) {
-            return DefaultResponse(
-                error = UNEXPECTED
-            )
-        }
+        val id = patient.id ?: invalid("ID é obrigatório.")
+        if (jpa.findById(id) == null) missing("Paciente")
+        validate(patient)
+        return DefaultResponse(patientRepository.updatePatient(patient))
     }
-
+    @Transactional
     fun delete(id: Int): DefaultResponse<Boolean> {
-        try {
-            val patient = patientRepository.deletePatient(id)
-
-            return DefaultResponse(patient)
-        } catch (e: Exception) {
-            return DefaultResponse(
-                error = UNEXPECTED
-            )
-        }
+        if (!patientRepository.deletePatient(id)) missing("Paciente")
+        return DefaultResponse(true)
+    }
+    private fun validate(patient: Patient) {
+        patient.name = required(patient.name, "Nome", 100)
+        patient.email = email(patient.email)
+        patient.age = age(patient.birthday)
+        patient.sex = required(patient.sex, "Sexo")
+        if (patient.sex !in setOf("Masculino", "Feminino", "Outro")) invalid("Sexo inválido.")
+        patient.responsible = required(patient.responsible, "Responsável")
+        patient.document = cpf(patient.document)
+        patient.address = required(patient.address, "Endereço")
+        patient.addressesNumber = required(patient.addressesNumber, "Número do endereço", 8)
+        patient.statusCode = activeStatus(patient.statusCode)
+        val duplicate = jpa.find("document", patient.document).firstResult<org.pi.repository.PatientJPA>()
+        if (duplicate != null && duplicate.id != patient.id) conflict("CPF já cadastrado.")
     }
 }

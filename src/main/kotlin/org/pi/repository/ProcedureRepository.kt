@@ -17,7 +17,7 @@ class ProcedureRepository(
         procedureJpa.name = procedure.name!!
         procedureJpa.value = procedure.value!!
         procedureJpa.type = procedure.type!!
-        procedureJpa.statusCode = procedure.statusCode!!
+        procedureJpa.statusCode = 0
 
         procedureRepositoryJPA.persist(procedureJpa)
 
@@ -62,7 +62,7 @@ class ProcedureRepository(
         val procedureJpa = procedureRepositoryJPA.findById(id)
             ?: return false
 
-        procedureRepositoryJPA.delete(procedureJpa)
+        procedureJpa.statusCode = 1
 
         return true
     }

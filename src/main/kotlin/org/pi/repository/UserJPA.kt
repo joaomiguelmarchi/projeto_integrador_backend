@@ -20,11 +20,17 @@ class UserJPA() {
     @Column(name = "name", nullable = false, length = 100)
     var name: String = ""
 
-    @Column(name = "email", nullable = false, length = 90)
+    @Column(name = "email", nullable = false, length = 90, unique = true)
     var email: String = ""
 
     @Column(name = "password", nullable = false)
     var password: String = ""
+
+    @Column(name = "status_code", nullable = false, columnDefinition = "integer default 0")
+    var statusCode: Int = 0
+
+    @Column(name = "session_version", nullable = false, columnDefinition = "integer default 0")
+    var sessionVersion: Int = 0
 
     fun toUser(): User = User(
         id = this.id,

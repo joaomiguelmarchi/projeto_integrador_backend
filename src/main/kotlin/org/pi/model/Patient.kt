@@ -4,9 +4,10 @@ import java.time.LocalDate
 
 class Patient(
     var id: Int? = 0,
+    var statusCode: Int? = 0,
     var name: String? = "",
     var email: String? = "",
-    var birthday: LocalDate? = LocalDate.now(),
+    var birthday: LocalDate? = null,
     var age: Int? = 0,
     var sex: String? = "",
     var responsible: String? = null,

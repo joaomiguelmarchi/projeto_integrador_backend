@@ -21,6 +21,9 @@ class PatientJPA() {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     var id: Int = 0
 
+    @Column(name = "status_code", nullable = false, columnDefinition = "integer default 0")
+    var statusCode: Int = 0
+
     @Column(name = "name", nullable = false, length = 100)
     var name: String = ""
 
@@ -39,7 +42,7 @@ class PatientJPA() {
     @Column(name = "responsible", nullable = true)
     var responsible: String? = null
 
-    @Column(name = "document", nullable = false, length = 11)
+    @Column(name = "document", nullable = false, length = 11, unique = true)
     var document: String = ""
 
     @Column(name = "address", nullable = false)
@@ -62,9 +65,11 @@ class PatientJPA() {
 
     fun toPatient(): Patient = Patient(
         id = this.id,
+        statusCode = this.statusCode,
+        email = this.email,
         name = this.name,
         birthday = this.birthday,
-        age = this.age,
+        age = org.pi.utils.age(this.birthday),
         sex = this.sex,
         responsible = this.responsible,
         document = this.document,

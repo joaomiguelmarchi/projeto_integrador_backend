@@ -19,8 +19,8 @@ class ProcedureJPA() {
     @Column(name = "status_code", nullable = false)
     var statusCode: Int = 0
 
-    @Column(name = "value", nullable = false)
-    var value: Double = 0.0
+    @Column(name = "value", nullable = false, precision = 12, scale = 2)
+    var value: java.math.BigDecimal = java.math.BigDecimal.ZERO
 
     @Column(name = "type", nullable = false)
     var type: String = ""

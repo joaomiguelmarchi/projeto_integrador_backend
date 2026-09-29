@@ -1,82 +1,41 @@
 package org.pi.usecase
 
 import jakarta.enterprise.context.ApplicationScoped
+import jakarta.transaction.Transactional
 import org.pi.model.Procedure
 import org.pi.repository.ProcedureRepository
-import org.pi.repository.UserRepository
+import org.pi.utils.*
 import org.pi.utils.entities.DefaultResponse
-import org.pi.utils.entities.Email
-import org.pi.utils.functions.UNEXPECTED
-import org.pi.workers.EmailQueue
 
 @ApplicationScoped
-class ProcedureUseCase(
-    private val procedureRepository: ProcedureRepository,
-    private val mailQueue: EmailQueue
-) {
+class ProcedureUseCase(private val procedureRepository: ProcedureRepository) {
+    @Transactional
     fun insertProcedure(procedure: Procedure): DefaultResponse<Procedure> {
-        try {
-            mailQueue.push(Email(
-                subject = "Procedure",
-                content = "Procedure ${procedure.name}",
-                to = listOf("lucasvicenti60@gmail.com")
-            ))
-
-            val procedure = procedureRepository.insertNewProcedure(procedure)
-
-            return DefaultResponse(procedure)
-        } catch (e: Exception) {
-            return DefaultResponse(
-                error = UNEXPECTED
-            )
-        }
+        procedure.id = null
+        procedure.statusCode = 0
+        validate(procedure)
+        return DefaultResponse(procedureRepository.insertNewProcedure(procedure))
     }
-
-    fun list(): DefaultResponse<List<Procedure>> {
-        try {
-            val procedures = procedureRepository.findAllProcedures()
-
-            return DefaultResponse(procedures)
-        } catch (e: Exception) {
-            return DefaultResponse(
-                error = UNEXPECTED
-            )
-        }
-    }
-
-    fun details(id: Int): DefaultResponse<Procedure> {
-        try {
-            val procedure = procedureRepository.findProcedureById(id)
-
-            return DefaultResponse(procedure)
-        } catch (e: Exception) {
-            return DefaultResponse(
-                error = UNEXPECTED
-            )
-        }
-    }
-
+    fun list() = DefaultResponse(procedureRepository.findAllProcedures().sortedByDescending { it.id })
+    fun details(id: Int) = DefaultResponse(procedureRepository.findProcedureById(id) ?: missing("Procedimento"))
+    @Transactional
     fun edit(procedure: Procedure): DefaultResponse<Procedure> {
-        try {
-            val procedure = procedureRepository.updateProcedure(procedure)
-
-            return DefaultResponse(procedure)
-        } catch (e: Exception) {
-            return DefaultResponse(
-                error = UNEXPECTED
-            )
-        }
+        val id = procedure.id ?: invalid("ID é obrigatório.")
+        if (procedureRepository.findProcedureById(id) == null) missing("Procedimento")
+        validate(procedure)
+        return DefaultResponse(procedureRepository.updateProcedure(procedure))
     }
-
+    @Transactional
     fun delete(id: Int): DefaultResponse<Boolean> {
-        try {
-            val procedure = procedureRepository.deleteProcedure(id)
-
-            return DefaultResponse(procedure)
-        } catch (e: Exception) {
-            return DefaultResponse(
-                error = UNEXPECTED
-            )
-        }
+        if (!procedureRepository.deleteProcedure(id)) missing("Procedimento")
+        return DefaultResponse(true)
+    }
+    private fun validate(procedure: Procedure) {
+        procedure.name = required(procedure.name, "Nome", 100)
+        procedure.type = required(procedure.type, "Classificação")
+        if (procedure.type !in setOf("Prevenção", "Dentística", "Clareamento", "Endodontia",
+            "Periodontia", "Cirurgia", "Prótese", "Radiologia", "Ortodontia", "Implantes")) invalid("Classificação inválida.")
+        procedure.value = money(procedure.value, positive = true)
+        procedure.statusCode = activeStatus(procedure.statusCode)
     }
 }

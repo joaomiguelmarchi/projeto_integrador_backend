@@ -18,7 +18,6 @@ val quarkusPlatformVersion: String by project
 dependencies {
     implementation(enforcedPlatform("${quarkusPlatformGroupId}:${quarkusPlatformArtifactId}:${quarkusPlatformVersion}"))
     implementation("io.quarkus:quarkus-rest")
-    implementation("io.quarkus:quarkus-rest-jsonb")
     implementation("io.quarkus:quarkus-rest-jackson")
 
     implementation("io.quarkus:quarkus-rest-client")
@@ -39,6 +38,8 @@ dependencies {
 
     testImplementation("io.quarkus:quarkus-junit")
     testImplementation("io.rest-assured:rest-assured")
+    testImplementation("io.quarkus:quarkus-jdbc-h2")
+    testImplementation("io.quarkus:quarkus-junit-mockito")
     implementation(kotlin("stdlib-jdk8"))
 }
 
@@ -49,6 +50,7 @@ java {
 }
 
 tasks.withType<Test> {
+    useJUnitPlatform()
     systemProperty("java.util.logging.manager", "org.jboss.logmanager.LogManager")
     jvmArgs("--add-opens", "java.base/java.lang=ALL-UNNAMED")
 }

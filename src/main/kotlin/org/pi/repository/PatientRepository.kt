@@ -14,6 +14,7 @@ class PatientRepository(
     fun insertNewPatient(patient: Patient): Patient {
         val patientJpa = PatientJPA().apply {
             this.name = patient.name!!
+            this.statusCode = 0
             this.email = patient.email!!
             this.birthday = patient.birthday!!
             this.age = patient.age!!
@@ -57,6 +58,7 @@ class PatientRepository(
 
         patientJpa.id = patient.id!!
         patientJpa.name = patient.name!!
+        patientJpa.statusCode = patient.statusCode!!
         patientJpa.email = patient.email!!
         patientJpa.birthday = patient.birthday!!
         patientJpa.age = patient.age!!
@@ -80,7 +82,7 @@ class PatientRepository(
         val patientJpa = patientRepositoryJPA.findById(id)
             ?: return false
 
-        patientRepositoryJPA.delete(patientJpa)
+        patientJpa.statusCode = 1
 
         return true
     }

@@ -1,90 +1,33 @@
 package org.pi.controller
 
-import jakarta.ws.rs.Consumes
-import jakarta.ws.rs.GET
-import jakarta.ws.rs.POST
-import jakarta.ws.rs.Path
-import jakarta.ws.rs.Produces
+import jakarta.ws.rs.*
 import jakarta.ws.rs.core.MediaType
 import jakarta.ws.rs.core.Response
-import org.eclipse.microprofile.openapi.annotations.parameters.RequestBody
-import org.pi.model.Login
-import org.pi.model.PasswordRecovery
-import org.pi.model.User
+import org.pi.model.*
 import org.pi.service.CookieService
 import org.pi.usecase.UserUseCase
 
+@Path("/user")
 @Produces(MediaType.APPLICATION_JSON)
 @Consumes(MediaType.APPLICATION_JSON)
-@Path("/user")
-class UserController(
-    private val userUseCase: UserUseCase,
-    private val cookieService: CookieService
-) {
-    @POST
-    @Path("/login")
-    fun login( login: Login,
-    ): Response {
-        val response = userUseCase.login(login)
-
-        if (response.error != null) {
-            return Response
-                .status(Response.Status.BAD_REQUEST)
-                .entity(response)
-                .build()
-        }
-
-        val cookie = cookieService.generateCookieFromToken(
-            token = response.data!!
-        )
-
-        return Response.ok(response).cookie(cookie).build()
+class UserController(private val users: UserUseCase, private val cookies: CookieService) {
+    @POST @Path("/login")
+    fun login(body: Login): Response {
+        val response = users.login(body)
+        return Response.ok(response).cookie(cookies.generateCookieFromToken(response.data!!)).build()
     }
-
-    @POST
-    @Path("/create")
-    fun create( user: User,
-    ): Response {
-        val response = userUseCase.create(user)
-
-        if (response.error != null) {
-            return Response
-                .status(Response.Status.BAD_REQUEST)
-                .entity(response)
-                .build()
-        }
-
-        return Response.ok(response).build()
-    }
-
-    @POST
-    @Path("/recover_password")
-    fun recoverPassword(passwordRecovery: PasswordRecovery): Response {
-        val response = userUseCase.recoverPassword(passwordRecovery)
-
-        if (response.error != null) {
-            return Response
-                .status(Response.Status.BAD_REQUEST)
-                .entity(response)
-                .build()
-        }
-
-        return Response.ok(response).build()
-    }
-
-    @GET
-    @Path("/me")
-    fun create(): Response {
-        val response = userUseCase.currentUser()
-
-        if (response.error != null) {
-            return Response
-                .status(Response.Status.BAD_REQUEST)
-                .entity(response)
-                .build()
-        }
-
-        return Response.ok(response).build()
-    }
+    @POST @Path("/create")
+    fun create(body: User) = Response.status(201).entity(users.create(body)).build()
+    @GET @Path("/me")
+    fun me() = users.currentUser()
+    @POST @Path("/logout")
+    fun logout() = Response.ok(users.logout()).cookie(cookies.cleanCookie()).build()
+    @POST @Path("/recover_password")
+    fun recoverLegacy(body: PasswordRecovery) = users.recoverPassword(body)
+    @POST @Path("/password-recovery/request")
+    fun recover(body: PasswordRecovery) = users.recoverPassword(body)
+    @POST @Path("/password-recovery/reset")
+    fun reset(body: PasswordReset) = Response.ok(users.resetPassword(body)).cookie(cookies.cleanCookie()).build()
+    @POST @Path("/change_password")
+    fun change(body: PasswordChange) = Response.ok(users.changePassword(body)).cookie(cookies.cleanCookie()).build()
 }
-
