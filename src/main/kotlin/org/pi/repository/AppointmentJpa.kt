@@ -13,7 +13,7 @@ class AppointmentJPA {
     @Column(name = "status_code", nullable = false)
     var statusCode: Int = 1
     @Column(name = "appointment_date", nullable = false)
-    lateinit var date: LocalDateTime
+    lateinit var start: LocalDateTime
     @Column(name = "end_at")
     var end: LocalDateTime? = null
     @Column(name = "title", nullable = false, length = 150)

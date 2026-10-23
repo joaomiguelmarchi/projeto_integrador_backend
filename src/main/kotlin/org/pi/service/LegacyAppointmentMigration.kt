@@ -14,7 +14,7 @@ class LegacyAppointmentMigration(private val appointments: AppointmentRepository
     @Transactional
     fun onStart(@Observes event: StartupEvent) {
         appointments.find("proceduresJson is null").list<AppointmentJPA>().forEach { appointment ->
-            appointment.end = appointment.end ?: appointment.date.plusHours(1)
+            appointment.end = appointment.end ?: appointment.start.plusHours(1)
             appointment.patientName = appointment.patientName ?: appointment.patient?.name ?: appointment.title
             appointment.patientCpf = appointment.patientCpf ?: appointment.patient?.document
             appointment.proceduresJson = items.encode(appointment.procedures.mapIndexed { index, p ->

@@ -28,8 +28,8 @@ class AppointmentRepository(
     fun findAll(start: LocalDateTime?, end: LocalDateTime?): List<Appointment> {
         if (start != null && end != null && !end.isAfter(start)) invalid("Intervalo inválido.")
         return appointments.listAll().filter {
-            (end == null || it.date.isBefore(end)) && (start == null || effectiveEnd(it).isAfter(start))
-        }.sortedBy { it.date }.map { dto(it) }
+            (end == null || it.start.isBefore(end)) && (start == null || effectiveEnd(it).isAfter(start))
+        }.sortedBy { it.start }.map { dto(it) }
     }
     @Transactional
     fun findById(id: Int): Appointment = dto(entity(id))
@@ -54,7 +54,7 @@ class AppointmentRepository(
     @Transactional
     fun schedule(id: Int, body: ScheduleChange): Appointment {
         val entity = entity(id)
-        entity.date = body.start ?: invalid("Início é obrigatório.")
+        entity.start = body.start ?: invalid("Início é obrigatório.")
         entity.end = body.end ?: invalid("Fim é obrigatório.")
         validateDates(entity)
         checkConflict(entity)
@@ -65,24 +65,24 @@ class AppointmentRepository(
         val patient = patients.findById(patientId) ?: missing("Paciente")
         return appointments.listAll().filter {
             it.patient?.id == patientId || (it.patient == null && it.patientCpf == patient.document)
-        }.sortedByDescending { it.date }.map {
+        }.sortedByDescending { it.start }.map {
             val appointment = dto(it)
-            AttendanceHistory(it.id, it.patient?.id, appointment.patientCpf, it.date,
+            AttendanceHistory(it.id, it.patient?.id, appointment.patientCpf, it.start,
                 appointment.status!!, it.professional?.name, appointment.procedures!!.map { item -> item.description!! }, it.notes)
         }
     }
     private fun entity(id: Int) = appointments.findById(id, LockModeType.PESSIMISTIC_WRITE) ?: missing("Atendimento")
     private fun statusCode(status: String?): Int = statuses.entries.firstOrNull { it.value == status }?.key
         ?: invalid("Status de atendimento inválido.")
-    private fun effectiveEnd(entity: AppointmentJPA) = entity.end ?: entity.date.plusHours(1)
+    private fun effectiveEnd(entity: AppointmentJPA) = entity.end ?: entity.start.plusHours(1)
     private fun validateDates(entity: AppointmentJPA) {
-        if (!effectiveEnd(entity).isAfter(entity.date)) invalid("Fim deve ser posterior ao início.")
+        if (!effectiveEnd(entity).isAfter(entity.start)) invalid("Fim deve ser posterior ao início.")
     }
     private fun applyChanges(entity: AppointmentJPA, body: Appointment) {
         val old = snapshot(entity)
-        entity.date = body.start ?: body.date ?: invalid("Início é obrigatório.")
-        entity.end = body.end ?: if (body.date != null && body.start == null) entity.date.plusHours(1) else invalid("Fim é obrigatório.")
-        entity.statusCode = body.status?.let { statusCode(it) } ?: body.statusCode ?: 1
+        entity.start = body.start ?: invalid("Início é obrigatório.")
+        entity.end = body.end ?: invalid("Fim é obrigatório.")
+        entity.statusCode = body.status?.let { statusCode(it) } ?: 1
         if (entity.statusCode !in statuses) invalid("Status de atendimento inválido.")
         entity.patient = body.patientId?.let {
             val patient = patients.findById(it) ?: missing("Paciente")
@@ -92,7 +92,7 @@ class AppointmentRepository(
         entity.patientName = required(body.patientName ?: entity.patient?.name ?: body.title, "Nome do paciente", 150)
         entity.patientCpf = body.patientCpf?.takeIf { it.isNotBlank() }?.let { cpf(it) } ?: entity.patient?.document
         entity.title = body.title?.takeIf { it.isNotBlank() }?.let { required(it, "Título", 150) } ?: entity.patientName!!
-        val requested = body.procedures ?: body.procedureIds?.map { ProcedureItem(procedureId = it) } ?: emptyList()
+        val requested = body.procedures ?: emptyList()
         if (requested.isEmpty()) invalid("Ao menos um procedimento é obrigatório.")
         val validated = items.validate(requested, old)
         entity.proceduresJson = items.encode(validated)
@@ -111,7 +111,7 @@ class AppointmentRepository(
         if (entity.statusCode == 2) return
         val collision = appointments.find("professional.id = ?1 and statusCode <> 2", professional.id)
             .list<AppointmentJPA>().any {
-                it.id != entity.id && it.date.isBefore(effectiveEnd(entity)) && effectiveEnd(it).isAfter(entity.date)
+                it.id != entity.id && it.start.isBefore(effectiveEnd(entity)) && effectiveEnd(it).isAfter(entity.start)
             }
         if (collision) conflict("Profissional já possui atendimento nesse horário.")
     }
@@ -121,11 +121,11 @@ class AppointmentRepository(
             ProcedureItem((index + 1).toLong(), p.id, "#%07d".format(p.id), p.name, p.value, p.type)
         }
     private fun dto(entity: AppointmentJPA) = Appointment(
-        id = entity.id, code = "#%07d".format(entity.id), statusCode = entity.statusCode,
-        status = statuses[entity.statusCode] ?: "PENDENTE", date = entity.date, start = entity.date, end = effectiveEnd(entity),
+        id = entity.id, code = "#%07d".format(entity.id),
+        status = statuses[entity.statusCode] ?: "PENDENTE", start = entity.start, end = effectiveEnd(entity),
         title = entity.title, patientId = entity.patient?.id,
         patientName = entity.patientName ?: entity.patient?.name,
         patientCpf = entity.patientCpf ?: entity.patient?.document, procedures = snapshot(entity),
-        procedureIds = snapshot(entity).mapNotNull { it.procedureId }, professionalUserId = entity.professional?.id, notes = entity.notes,
+        professionalUserId = entity.professional?.id, notes = entity.notes,
     )
 }
