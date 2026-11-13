@@ -264,6 +264,8 @@ type AppointmentInput = {
   procedures: ProcedureItem[];
   professionalUserId?: number | null;
   notes?: string | null;
+  /** Somente leitura: orçamento de origem (POST /quotation/{id}/appointment). */
+  quotationId?: number | null;
 };
 type Appointment = AppointmentInput & {
   id: number;
@@ -352,7 +354,7 @@ Integre `ApiError.status === 401` ao fluxo de sessão do projeto. Erros de rede 
 9. Em drag/drop/resize, guardar o estado anterior; se falhar, reverter. Usar a mensagem de conflito fornecida pelo servidor.
 10. Filtros locais e contadores devem refletir o período carregado; não apresentar esses números como totais globais.
 
-Histórico opcional, caso a tela já ofereça navegação para o paciente: `GET /patient-record/{patientId}/attendances` retorna histórico com `id`, `patientId`, `patientCpf`, `date`, `status`, `professional` (nome), `procedures` (nomes) e `notes`, dentro de `data`. A listagem da agenda retorna apenas `professionalUserId`, sem nome do profissional.
+Histórico por paciente: `GET /appointment/list?patientId={id}` (start/end opcionais) retorna os atendimentos do paciente, incluindo avulsos com CPF correspondente, ordenados do mais recente para o mais antigo. Toda listagem de atendimentos traz também `professionalName`.
 
 ## 9. Checklist de verificação no frontend
 

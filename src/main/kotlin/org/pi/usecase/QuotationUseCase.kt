@@ -18,9 +18,18 @@ import java.math.BigDecimal
 class QuotationUseCase(
     private val em: EntityManager, private val patients: PatientRepositoryJPA,
     private val items: ProcedureItems, private val session: Session,
+    private val appointments: AppointmentRepository,
 ) {
     @Transactional
-    fun list() = DefaultResponse(em.createQuery("from QuotationJPA order by id desc", QuotationJPA::class.java).resultList.map { dto(it) })
+    fun list(): DefaultResponse<List<Quotation>> {
+        // Atendimentos ativos por orçamento em uma única consulta, evitando N+1 na listagem.
+        val scheduled = em.createQuery(
+            "select a.quotation.id, a.id from AppointmentJPA a where a.quotation is not null and a.statusCode <> 2",
+            Array<Any>::class.java,
+        ).resultList.associate { (it[0] as Long) to (it[1] as Int) }
+        return DefaultResponse(em.createQuery("from QuotationJPA order by id desc", QuotationJPA::class.java).resultList
+            .map { dto(it, scheduled[it.id]) })
+    }
     @Transactional
     fun details(id: Long) = DefaultResponse(dto(entity(id)))
     @Transactional
@@ -44,6 +53,10 @@ class QuotationUseCase(
         transition(entity, body.status ?: invalid("Status é obrigatório."))
         return DefaultResponse(dto(entity))
     }
+    /** Transforma um orçamento aprovado em agendamento (atendimento PENDENTE). */
+    @Transactional
+    fun appointment(id: Long, body: ScheduleChange?) =
+        DefaultResponse(appointments.createFromQuotation(entity(id), body ?: ScheduleChange()))
     @Transactional
     fun delete(id: Long): DefaultResponse<Boolean> {
         transition(entity(id), "INATIVO")
@@ -74,9 +87,10 @@ class QuotationUseCase(
         if (validated.isEmpty() && entity.totalValue.signum() <= 0) invalid("Informe itens ou um total maior que zero.")
         entity.proceduresJson = items.encode(validated)
     }
-    private fun dto(entity: QuotationJPA) = Quotation(
+    private fun dto(entity: QuotationJPA, appointmentId: Int? = appointments.activeForQuotation(entity.id)?.id) = Quotation(
         id = entity.id, code = "#%07d".format(entity.id), patientId = entity.patient?.id,
         patientName = entity.patientName, patientCpf = entity.patientCpf, status = entity.status,
         generationDate = entity.generationDate, totalValue = entity.totalValue, procedures = items.decode(entity.proceduresJson),
+        appointmentId = appointmentId,
     )
 }

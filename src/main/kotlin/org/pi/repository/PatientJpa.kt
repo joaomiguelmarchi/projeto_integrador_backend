@@ -51,6 +51,10 @@ class PatientJPA() {
     @Column(name = "addressesNumber", nullable = false, length = 8)
     var addressesNumber: String = ""
 
+    // Nullable no banco: pacientes antigos ficam sem cidade; a obrigatoriedade é validada na API.
+    @Column(name = "city", nullable = true, length = 100)
+    var city: String? = null
+
     @Column(name = "homePhoneNumber", nullable = true)
     var homePhoneNumber: String? = null
 
@@ -75,6 +79,7 @@ class PatientJPA() {
         document = this.document,
         address = this.address,
         addressesNumber = this.addressesNumber,
+        city = this.city.orEmpty(),
         homePhoneNumber = this.homePhoneNumber,
         commercialPhoneNumber = this.commercialPhoneNumber,
         phoneNumber = this.phoneNumber,

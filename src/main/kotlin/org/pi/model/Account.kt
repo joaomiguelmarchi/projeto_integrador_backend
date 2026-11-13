@@ -29,6 +29,7 @@ class ApiAccount(
     val patientPhone: String?,
     val appointmentId: Int,
     val appointmentCode: String,
+    val quotationId: Long?,
     val totalValue: BigDecimal,
     val paidValue: BigDecimal,
     val openValue: BigDecimal,

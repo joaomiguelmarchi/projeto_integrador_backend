@@ -14,6 +14,7 @@ class Patient(
     var document: String? = "",
     var address: String? = "",
     var addressesNumber: String? = "",
+    var city: String? = "",
     var homePhoneNumber: String? = null,
     var commercialPhoneNumber: String? = null,
     var phoneNumber: String? = null,

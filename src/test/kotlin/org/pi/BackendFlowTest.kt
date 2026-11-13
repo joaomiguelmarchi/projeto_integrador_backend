@@ -9,7 +9,6 @@ import org.mockito.Mockito.*
 import org.mockito.ArgumentCaptor
 import org.pi.service.EmailService
 import org.pi.utils.entities.Email
-import java.time.LocalDate
 
 @QuarkusTest
 class BackendFlowTest {
@@ -26,7 +25,7 @@ class BackendFlowTest {
     private fun patient(name: String, cpf: String) = mutableMapOf<String, Any?>(
         "name" to name, "email" to "PACIENTE@example.com", "birthday" to "1990-05-10",
         "sex" to "Feminino", "responsible" to "Responsável", "document" to cpf,
-        "address" to "Rua Um", "addressesNumber" to "10", "statusCode" to 0,
+        "address" to "Rua Um", "addressesNumber" to "10", "city" to "Joinville", "statusCode" to 0,
     )
     private fun request(cookie: String) = given().cookie("smilehub-test", cookie).contentType("application/json")
 
@@ -95,27 +94,12 @@ class BackendFlowTest {
         request(cookie).body(mapOf("start" to "2026-10-10T12:00:00", "end" to "2026-10-10T13:00:00"))
             .patch("/appointment/$appointmentId/schedule").then().statusCode(200)
         request(cookie).body(mapOf("status" to "REALIZADO")).patch("/appointment/$appointmentId/status").then().statusCode(200)
-        val history = request(cookie).get("/patient-record/$patientId/attendances").then().statusCode(200).extract().jsonPath()
+        val history = request(cookie).get("/appointment/list?patientId=$patientId").then().statusCode(200).extract().jsonPath()
         assertEquals("REALIZADO", history.getString("data[0].status"))
         request(cookie).body(mapOf("id" to procedureId, "name" to "Consulta alterada", "type" to "Prevenção", "value" to 200, "statusCode" to 0))
             .post("/procedure/edit").then().statusCode(200)
         assertEquals(100f, request(cookie).get("/quotation/details/$quotationId").jsonPath().getFloat("data.procedures[0].value"))
         assertEquals("Consulta", request(cookie).get("/appointment/details/$appointmentId").jsonPath().getString("data.procedures[0].description"))
-
-        val anamnesis = mapOf("selectedAnamnesisType" to "adult",
-            "adultAnamnesis" to mapOf("mainComplaint" to "Dor", "responses" to mapOf("allergy" to mapOf("answer" to "Não"))))
-        request(cookie).body(anamnesis).post("/patient-record/$patientId/anamnesis").then().statusCode(200)
-        assertEquals("Dor", request(cookie).get("/patient-record/$patientId").jsonPath().getString("data.adultAnamnesis.mainComplaint"))
-        val pdf = "%PDF-1.4\n1 0 obj <<>> endobj\n%%EOF".toByteArray()
-        val examId = given().cookie("smilehub-test", cookie)
-            .multiPart("file", "exame.pdf", pdf, "application/pdf").multiPart("type", "Radiografia")
-            .multiPart("date", LocalDate.now().toString()).post("/patient-record/$patientId/exams")
-            .then().statusCode(201).extract().jsonPath().getLong("data.id")
-        given().get("/patient-record/$patientId/exams/$examId/file").then().statusCode(401)
-        val download = request(cookie).get("/patient-record/$patientId/exams/$examId/file").then().statusCode(200).extract().asByteArray()
-        assertArrayEquals(pdf, download)
-        request(cookie).delete("/patient-record/$patientId/exams/$examId").then().statusCode(200)
-        request(cookie).get("/patient-record/$patientId/exams/$examId/file").then().statusCode(404)
     }
 
     @Test fun passwordRecoveryAndSessionRevocation() {

@@ -40,11 +40,15 @@ services:
       RESEND_MAIL_API_URL: ${RESEND_MAIL_API_URL}
       RESEND_MAIL_API_KEY: ${RESEND_MAIL_API_KEY}
       RESEND_MAIL_API_FROM: ${RESEND_MAIL_API_FROM}
+      EXAM_STORAGE_DIR: /app/data/exams
+    volumes:
+      - exam_files:/app/data/exams
     networks:
       - app-network
 
 volumes:
   mysql_data:
+  exam_files:
 
 networks:
   app-network:

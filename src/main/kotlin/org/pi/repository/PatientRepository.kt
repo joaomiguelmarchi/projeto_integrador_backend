@@ -23,6 +23,7 @@ class PatientRepository(
             this.document = patient.document!!
             this.address = patient.address!!
             this.addressesNumber = patient.addressesNumber!!
+            this.city = patient.city!!
             this.homePhoneNumber = patient.homePhoneNumber
             this.commercialPhoneNumber = patient.commercialPhoneNumber
             this.phoneNumber = patient.phoneNumber
@@ -67,6 +68,7 @@ class PatientRepository(
         patientJpa.document = patient.document!!
         patientJpa.address = patient.address!!
         patientJpa.addressesNumber = patient.addressesNumber!!
+        patientJpa.city = patient.city!!
         patientJpa.homePhoneNumber = patient.homePhoneNumber
         patientJpa.commercialPhoneNumber = patient.commercialPhoneNumber
         patientJpa.phoneNumber = patient.phoneNumber

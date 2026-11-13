@@ -9,7 +9,8 @@ import java.time.LocalDateTime
 @ApplicationScoped
 class AppointmentUseCase(private val repository: AppointmentRepository) {
     fun insert(body: Appointment) = DefaultResponse(repository.insert(body))
-    fun list(start: LocalDateTime? = null, end: LocalDateTime? = null) = DefaultResponse(repository.findAll(start, end))
+    fun list(start: LocalDateTime? = null, end: LocalDateTime? = null, patientId: Int? = null) =
+        DefaultResponse(repository.findAll(start, end, patientId))
     fun details(id: Int) = DefaultResponse(repository.findById(id))
     fun edit(body: Appointment) = DefaultResponse(repository.update(body))
     fun delete(id: Int) = DefaultResponse(repository.softDelete(id))

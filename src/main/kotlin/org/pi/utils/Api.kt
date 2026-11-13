@@ -10,11 +10,21 @@ import org.jboss.logging.Logger
 import java.time.LocalDate
 import java.time.Period
 import java.math.BigDecimal
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.temporal.ChronoUnit
 import java.util.Locale
 
 class ApiException(val status: Int, val code: String, override val message: String) : RuntimeException(message)
 fun invalid(message: String): Nothing = throw ApiException(400, "VALIDATION_ERROR", message)
 fun missing(label: String): Nothing = throw ApiException(404, "NOT_FOUND", "$label não encontrado.")
+fun patientNotFound(): Nothing = throw ApiException(404, "PATIENT_NOT_FOUND", "Paciente não encontrado.")
+fun patientInactive(): Nothing =
+    throw ApiException(409, "PATIENT_INACTIVE", "Não é possível alterar o prontuário de um paciente inativo.")
+
+val CLINIC_ZONE: ZoneId = ZoneId.of("America/Sao_Paulo")
+/** Data/hora local da clínica, sem fração de segundo (formato `YYYY-MM-DDTHH:mm:ss`). */
+fun clinicNow(): LocalDateTime = LocalDateTime.now(CLINIC_ZONE).truncatedTo(ChronoUnit.SECONDS)
 fun conflict(message: String): Nothing = throw ApiException(409, "CONFLICT", message)
 fun required(value: String?, label: String, max: Int = 255): String {
     val result = value?.trim().orEmpty()

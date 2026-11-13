@@ -14,5 +14,7 @@ class QuotationController(private val quotations: QuotationUseCase) {
     @POST @Path("/register") fun register(body: Quotation) = quotations.register(body)
     @POST @Path("/edit") fun edit(body: Quotation) = quotations.edit(body)
     @PATCH @Path("/{id}/status") fun status(@PathParam("id") id: Long, body: StatusChange) = quotations.status(id, body)
+    @POST @Path("/{id}/appointment")
+    fun appointment(@PathParam("id") id: Long, body: ScheduleChange?) = quotations.appointment(id, body)
     @DELETE @Path("/delete/{id}") fun delete(@PathParam("id") id: Long) = quotations.delete(id)
 }

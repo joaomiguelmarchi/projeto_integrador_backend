@@ -28,11 +28,16 @@ class AppointmentRepository(
         return dto(entity)
     }
     @Transactional
-    fun findAll(start: LocalDateTime?, end: LocalDateTime?): List<Appointment> {
+    fun findAll(start: LocalDateTime?, end: LocalDateTime?, patientId: Int? = null): List<Appointment> {
         if (start != null && end != null && !end.isAfter(start)) invalid("Intervalo inválido.")
-        return appointments.listAll().filter {
-            (end == null || it.start.isBefore(end)) && (start == null || effectiveEnd(it).isAfter(start))
-        }.sortedBy { it.start }.map { dto(it) }
+        // Com paciente: inclui atendimentos avulsos (sem vínculo) cujo CPF corresponde ao do paciente.
+        val patient = patientId?.let { patients.findById(it) ?: patientNotFound() }
+        val result = appointments.listAll().filter {
+            (end == null || it.start.isBefore(end)) && (start == null || effectiveEnd(it).isAfter(start)) &&
+                (patient == null || it.patient?.id == patient.id || (it.patient == null && it.patientCpf == patient.document))
+        }
+        // Histórico do paciente: mais recente primeiro; agenda: ordem cronológica.
+        return (if (patient != null) result.sortedByDescending { it.start } else result.sortedBy { it.start }).map { dto(it) }
     }
     @Transactional
     fun findById(id: Int): Appointment = dto(entity(id))
@@ -67,17 +72,39 @@ class AppointmentRepository(
         checkConflict(entity)
         return dto(entity)
     }
+    /**
+     * Gera um atendimento PENDENTE a partir de um orçamento APROVADO (o chamador deve ter o orçamento travado).
+     * Um orçamento só pode ter um atendimento ativo; se o anterior foi cancelado, é possível gerar outro.
+     */
     @Transactional
-    fun history(patientId: Int): List<AttendanceHistory> {
-        val patient = patients.findById(patientId) ?: missing("Paciente")
-        return appointments.listAll().filter {
-            it.patient?.id == patientId || (it.patient == null && it.patientCpf == patient.document)
-        }.sortedByDescending { it.start }.map {
-            val appointment = dto(it)
-            AttendanceHistory(it.id, it.patient?.id, appointment.patientCpf, it.start,
-                appointment.status!!, it.professional?.name, appointment.procedures!!.map { item -> item.description!! }, it.notes)
+    fun createFromQuotation(quotation: QuotationJPA, body: ScheduleChange): Appointment {
+        if (quotation.status != "APROVADO")
+            throw ApiException(409, "QUOTATION_NOT_APPROVED", "Somente orçamentos aprovados podem gerar agendamento.")
+        activeForQuotation(quotation.id)?.let {
+            throw ApiException(409, "QUOTATION_ALREADY_SCHEDULED", "Este orçamento já possui o atendimento #%07d ativo.".format(it.id))
         }
+        val patient = quotation.patient
+        if (patient != null && patient.statusCode != 0) invalid("Paciente inativo.")
+        val entity = AppointmentJPA()
+        entity.quotation = quotation
+        entity.start = body.start ?: invalid("Início é obrigatório.")
+        entity.end = body.end ?: invalid("Fim é obrigatório.")
+        entity.patient = patient
+        entity.patientName = required(quotation.patientName, "Nome do paciente", 150)
+        entity.patientCpf = quotation.patientCpf ?: patient?.document
+        entity.title = entity.patientName!!
+        // Copia o snapshot do orçamento (valores históricos); orçamento sem itens vira um item único com o total.
+        val snapshot = items.decode(quotation.proceduresJson).ifEmpty {
+            listOf(ProcedureItem(id = 1, description = "Orçamento #%07d".format(quotation.id),
+                value = quotation.totalValue, classification = "Orçamento"))
+        }
+        entity.proceduresJson = items.encode(snapshot)
+        validateDates(entity)
+        appointments.persistAndFlush(entity)
+        return dto(entity)
     }
+    fun activeForQuotation(quotationId: Long): AppointmentJPA? =
+        appointments.find("quotation.id = ?1 and statusCode <> 2", quotationId).firstResult()
     private fun entity(id: Int) = appointments.findById(id, LockModeType.PESSIMISTIC_WRITE) ?: missing("Atendimento")
     private fun statusCode(status: String?): Int = statuses.entries.firstOrNull { it.value == status }?.key
         ?: invalid("Status de atendimento inválido.")
@@ -133,6 +160,7 @@ class AppointmentRepository(
         title = entity.title, patientId = entity.patient?.id,
         patientName = entity.patientName ?: entity.patient?.name,
         patientCpf = entity.patientCpf ?: entity.patient?.document, procedures = snapshot(entity),
-        professionalUserId = entity.professional?.id, notes = entity.notes,
+        professionalUserId = entity.professional?.id, professionalName = entity.professional?.name, notes = entity.notes,
+        quotationId = entity.quotation?.id,
     )
 }

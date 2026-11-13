@@ -13,8 +13,11 @@ import java.time.LocalDateTime
 class AppointmentController(private val appointments: AppointmentUseCase) {
     @POST @Path("/register") fun register(body: Appointment) = appointments.insert(body)
     @POST @Path("/edit") fun edit(body: Appointment) = appointments.edit(body)
-    @GET @Path("/list") fun list(@QueryParam("start") start: String?, @QueryParam("end") end: String?) =
-        appointments.list(parse(start), parse(end))
+    @GET @Path("/list") fun list(
+        @QueryParam("start") start: String?,
+        @QueryParam("end") end: String?,
+        @QueryParam("patientId") patientId: String?,
+    ) = appointments.list(parse(start), parse(end), patientId?.trim()?.ifEmpty { null }?.let { it.toIntOrNull() ?: invalid("Paciente inválido.") })
     @GET @Path("/details/{id}") fun details(@PathParam("id") id: Int) = appointments.details(id)
     @DELETE @Path("/delete/{id}") fun delete(@PathParam("id") id: Int) = appointments.delete(id)
     @PATCH @Path("/{id}/status") fun status(@PathParam("id") id: Int, body: StatusChange) = appointments.status(id, body)

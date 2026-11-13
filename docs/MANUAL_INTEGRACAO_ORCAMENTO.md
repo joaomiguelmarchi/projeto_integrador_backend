@@ -79,6 +79,7 @@ Trate também falhas de rede/CORS e respostas sem JSON. Nem todo erro de infraes
 | Editar | `POST /quotation/edit` | Payload completo com `id` | `Quotation` atualizado |
 | Alterar status | `PATCH /quotation/{id}/status` | `{ "status": "APROVADO" }` | `Quotation` atualizado |
 | Inativar | `DELETE /quotation/delete/{id}` | Nenhum | `true` |
+| Gerar agendamento | `POST /quotation/{id}/appointment` | `{ "start": "...", "end": "..." }` | `Appointment` criado |
 
 Os IDs de orçamento são numéricos (`Long` no backend). `code`, como `#0000042`, é um identificador de exibição gerado pelo backend; não use esse texto no lugar de `{id}`.
 
@@ -299,7 +300,26 @@ Na criação, a entidade começa PENDENTE; o backend também aceita os outros st
 
 Não há exclusão física: o orçamento continua nos detalhes e na lista. Use “Inativar orçamento” como rótulo quando possível. Se a tela ocultar inativos, aplique o filtro explicitamente. Reativação usa `PATCH /quotation/42/status` com `{ "status": "PENDENTE" }`.
 
-Aprovar não cria automaticamente atendimento, cobrança ou pagamento. Não há endpoint de conversão de orçamento em agendamento neste módulo.
+Aprovar **não** cria automaticamente atendimento, cobrança ou pagamento. A conversão é uma ação explícita do usuário.
+
+### Gerar agendamento a partir do orçamento
+
+```
+POST /quotation/42/appointment
+{ "start": "2026-12-01T09:00:00", "end": "2026-12-01T10:00:00" }
+```
+
+Resposta: o `Appointment` criado (mesmo formato de `/appointment/details`), com `status` `PENDENTE` e `quotationId` = 42.
+
+- Somente orçamentos `APROVADO`; caso contrário, 409 `QUOTATION_NOT_APPROVED`.
+- Um orçamento tem no máximo **um atendimento ativo** (não `CANCELADO`). Nova tentativa retorna 409 `QUOTATION_ALREADY_SCHEDULED`. Se o atendimento gerado for cancelado, o orçamento pode ser convertido novamente.
+- `start` e `end` são obrigatórios (ISO 8601 sem fuso) e `end` deve ser posterior a `start` (400 `VALIDATION_ERROR`). Paciente inativo também retorna 400.
+- Paciente, nome, CPF e itens são copiados do orçamento, preservando os valores históricos. Orçamento sem itens gera um item único “Orçamento #0000042” com o valor total.
+- O atendimento nasce sem profissional e sem observações; complete-os pela edição do atendimento (`POST /appointment/edit`), que mantém o vínculo com o orçamento.
+- Quando o atendimento passar a `CONFIRMADO` ou `REALIZADO`, a conta gerada cobra o **valor total do orçamento**: a diferença entre o total e a soma dos itens entra como linha “Desconto do orçamento #…” (valor negativo) ou “Ajuste do orçamento #…”.
+- Alterar o status do orçamento depois da conversão não altera nem cancela o atendimento.
+
+`Quotation.appointmentId` (somente leitura) traz o ID do atendimento ativo gerado, ou `null`. Use-o para esconder o botão “Gerar agendamento” e para linkar o atendimento.
 
 ## 9. Seletores de pacientes e procedimentos
 

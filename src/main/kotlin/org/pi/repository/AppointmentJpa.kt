@@ -34,6 +34,10 @@ class AppointmentJPA {
     var professional: UserJPA? = null
     @Column(length = 4000)
     var notes: String? = null
+    /** Orçamento que originou o atendimento (via POST /quotation/{id}/appointment). */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "quotation_id")
+    var quotation: QuotationJPA? = null
     @Version
     var version: Long = 0
 }

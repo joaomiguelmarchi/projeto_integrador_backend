@@ -32,7 +32,7 @@ Sucesso: `{ "data": <payload>, "error": null }`. Erro: `{ "data": null, "error":
 ## 4. Ciclo de vida
 
 ```
-atendimento vira REALIZADO
+atendimento vira CONFIRMADO ou REALIZADO
           │
           ▼
     [PENDENTE] ──faturar──► [FATURADO] ──(parcelas pagas uma a uma)
@@ -40,10 +40,12 @@ atendimento vira REALIZADO
         └──────inativar─────────┴──► [INATIVO]  (terminal, só leitura)
 ```
 
-- **A conta é criada pelo backend** quando um atendimento passa a `REALIZADO`. O frontend nunca cria contas.
+- **A conta é criada pelo backend** quando um atendimento passa a `CONFIRMADO` ou `REALIZADO` (o que vier primeiro). Passar de `CONFIRMADO` para `REALIZADO` não cria uma segunda conta. O frontend nunca cria contas.
 - A conta nasce `PENDENTE` com uma parcela à vista vencendo no dia da geração.
-- Se o atendimento deixar de ser `REALIZADO` e a conta ainda estiver `PENDENTE`, ela é inativada automaticamente. Contas `FATURADO` são mantidas.
-- Se o atendimento voltar a `REALIZADO` depois disso, a conta inativada **não** é reativada.
+- Se o atendimento foi gerado a partir de um orçamento (`quotationId` preenchido), o total da conta é o total do orçamento; a diferença para a soma dos itens aparece como um procedimento “Desconto do orçamento #…” (`unitValue` negativo, `procedureId` nulo) ou “Ajuste do orçamento #…”.
+- Se o atendimento voltar a `PENDENTE` ou for `CANCELADO` e a conta ainda estiver `PENDENTE`, ela é inativada automaticamente. Contas `FATURADO` são mantidas.
+- Se o atendimento voltar a `CONFIRMADO`/`REALIZADO` depois disso, a conta inativada **não** é reativada.
+- Os itens da conta são congelados no momento da geração: editar os procedimentos do atendimento depois de confirmado não altera a conta.
 - Parcelas: `PENDENTE` → `PAGO`. Pagamento só é aceito com a conta `FATURADO`.
 - **Devedor**: conta não inativa com ao menos uma parcela `PENDENTE` com `dueDate` anterior a hoje (fuso `America/Sao_Paulo`).
 
@@ -63,6 +65,7 @@ Todos os endpoints de conta devolvem este formato (a lista devolve um array dele
   "patientPhone": "(11) 98888-7777",
   "appointmentId": 33,
   "appointmentCode": "#0000033",
+  "quotationId": 42,
   "totalValue": 450.00,
   "paidValue": 150.00,
   "openValue": 300.00,
@@ -190,6 +193,6 @@ Em uma resposta 401, trate a sessão expirada conforme o padrão já usado no pr
 ## 9. Limitações atuais
 
 - Não há estorno de pagamento (`PAGO` → `PENDENTE`).
-- Não há endpoint para criar ou editar contas manualmente; elas nascem dos atendimentos `REALIZADO`.
+- Não há endpoint para criar ou editar contas manualmente; elas nascem dos atendimentos `CONFIRMADO`/`REALIZADO`.
 - Não há paginação: a lista devolve todas as contas.
 - Permissões por perfil ainda não existem.

@@ -14,5 +14,9 @@ class Appointment(
     var patientCpf: String? = null,
     var procedures: List<ProcedureItem>? = null,
     var professionalUserId: Int? = null,
+    /** Somente leitura: nome do profissional responsável. */
+    var professionalName: String? = null,
     var notes: String? = null,
+    /** Somente leitura: orçamento que originou o atendimento. */
+    var quotationId: Long? = null,
 )

@@ -43,3 +43,6 @@ nb-configuration.xml
 ./.kotlin
 
 src/main/resources/jwt
+
+# Arquivos de exames enviados (armazenamento local)
+data/

@@ -41,6 +41,10 @@ class PatientUseCase(private val patientRepository: PatientRepository, private v
         patient.document = cpf(patient.document)
         patient.address = required(patient.address, "Endereço")
         patient.addressesNumber = required(patient.addressesNumber, "Número do endereço", 8)
+        patient.city = patient.city?.trim().orEmpty().also {
+            if (it.isEmpty()) invalid("A cidade é obrigatória.")
+            if (it.length > 100) invalid("A cidade deve ter até 100 caracteres.")
+        }
         patient.statusCode = activeStatus(patient.statusCode)
         val duplicate = jpa.find("document", patient.document).firstResult<org.pi.repository.PatientJPA>()
         if (duplicate != null && duplicate.id != patient.id) conflict("CPF já cadastrado.")

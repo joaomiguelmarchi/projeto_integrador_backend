@@ -23,7 +23,7 @@ class AccountFlowTest {
     private fun realizedAppointment(cookie: String, cpf: String, hour: Int, values: List<Int>): Int {
         val patientId = request(cookie).body(mapOf(
             "name" to "Maria", "email" to "m$cpf@example.com", "birthday" to "1990-05-10", "sex" to "Feminino",
-            "responsible" to "R", "document" to cpf, "address" to "Rua", "addressesNumber" to "1", "statusCode" to 0,
+            "responsible" to "R", "document" to cpf, "address" to "Rua", "addressesNumber" to "1", "city" to "Joinville", "statusCode" to 0,
             "commercialPhoneNumber" to "(11) 3333-4444",
         )).post("/patient/register").then().statusCode(200).extract().jsonPath().getInt("data.id")
         val ids = values.distinct().associateWith { value ->

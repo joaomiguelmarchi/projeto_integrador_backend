@@ -85,7 +85,8 @@ class AccountUseCase(private val em: EntityManager) {
     fun sync(appointment: AppointmentJPA, items: List<ProcedureItem>) {
         val existing = em.createQuery("from AccountJPA where appointment.id = :id", AccountJPA::class.java)
             .setParameter("id", appointment.id).resultList.firstOrNull()
-        if (appointment.statusCode == 4) {
+        // 3 = CONFIRMADO, 4 = REALIZADO: ambos geram a conta (uma única por atendimento).
+        if (appointment.statusCode in setOf(3, 4)) {
             if (existing == null) create(appointment, items)
         } else if (existing != null && existing.status == "PENDENTE") inactivate(existing)
     }
@@ -103,6 +104,16 @@ class AccountUseCase(private val em: EntityManager) {
                 it.description = key.second
                 it.unitValue = key.third
                 it.quantity = group.size
+            })
+        }
+        // Atendimento originado de orçamento: cobra o total acordado no orçamento, lançando a diferença como ajuste.
+        appointment.quotation?.let { quotation ->
+            val difference = quotation.totalValue.setScale(2) - total(account)
+            if (difference.signum() != 0) account.procedures.add(AccountProcedureJPA().also {
+                it.account = account
+                it.description = (if (difference.signum() < 0) "Desconto" else "Ajuste") + " do orçamento #%07d".format(quotation.id)
+                it.unitValue = difference
+                it.quantity = 1
             })
         }
         em.persist(account)
@@ -142,6 +153,7 @@ class AccountUseCase(private val em: EntityManager) {
             generatedAt = account.generatedAt, invoicedAt = account.invoicedAt,
             patientId = patient?.id, patientName = account.patientName, patientPhone = phone,
             appointmentId = account.appointment.id, appointmentCode = "#%07d".format(account.appointment.id),
+            quotationId = account.appointment.quotation?.id,
             totalValue = total(account),
             paidValue = sum(account.payments.filter { it.status == "PAGO" }),
             openValue = sum(account.payments.filter { it.status == "PENDENTE" }),

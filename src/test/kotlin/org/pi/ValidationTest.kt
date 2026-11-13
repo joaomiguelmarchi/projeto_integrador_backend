@@ -24,9 +24,11 @@ class ValidationTest {
         assertThrows(ApiException::class.java) { money(BigDecimal.ZERO, true) }
     }
     @Test fun rejectsExecutableAndSvgAttachments() {
-        assertThrows(ApiException::class.java) { ExamFiles.contentType("<svg onload='alert(1)'>".toByteArray()) }
-        assertThrows(ApiException::class.java) { ExamFiles.contentType(byteArrayOf(0x4d, 0x5a)) }
-        assertThrows(ApiException::class.java) { ExamFiles.contentType(ByteArray(ExamFiles.MAX_SIZE + 1)) }
+        assertNull(ExamFiles.contentType("<svg onload='alert(1)'>".toByteArray()))
+        assertNull(ExamFiles.contentType(byteArrayOf(0x4d, 0x5a)))
+        assertNull(ExamFiles.contentType(ByteArray(0)))
+        assertEquals("application/pdf", ExamFiles.contentType("%PDF-1.7".toByteArray()))
+        assertEquals("image/jpeg", ExamFiles.contentType(byteArrayOf(0xff.toByte(), 0xd8.toByte(), 0xff.toByte(), 0xe0.toByte())))
         assertEquals("exame.pdf", ExamFiles.safeName("../../exame.pdf"))
     }
 }

@@ -22,16 +22,8 @@ class Quotation(
     var generationDate: LocalDate? = null,
     var totalValue: BigDecimal? = null,
     var procedures: List<ProcedureItem> = emptyList(),
+    /** Somente leitura: atendimento ativo (não cancelado) gerado a partir do orçamento. */
+    var appointmentId: Int? = null,
 )
 class StatusChange(var status: String? = null)
 class ScheduleChange(var start: LocalDateTime? = null, var end: LocalDateTime? = null)
-class AttendanceHistory(
-    val id: Int,
-    val patientId: Int?,
-    val patientCpf: String?,
-    val date: LocalDateTime,
-    val status: String,
-    val professional: String?,
-    val procedures: List<String>,
-    val notes: String?,
-)

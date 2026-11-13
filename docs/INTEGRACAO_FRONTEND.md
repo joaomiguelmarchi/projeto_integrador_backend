@@ -98,16 +98,17 @@ PATCH schedule recebe start/end. PATCH status recebe status. Na edição envie o
 
 ## Prontuário
 
-- GET /patient-record/{patientId}: tipo, anamneses, metadados de exames e histórico.
-- POST /patient-record/{patientId}/anamnesis: selectedAnamnesisType (adult/pediatric), adultAnamnesis e pediatricAnamnesis. Envie as duas estruturas; a operação substitui o conjunto.
-- GET /patient-record/{patientId}/attendances: histórico real por paciente, incluindo atendimentos avulsos com CPF correspondente.
-- POST /patient-record/{patientId}/exams: multipart/form-data com file, type, date e notes opcional.
-- DELETE /patient-record/{patientId}/exams/{examId}.
-- GET /patient-record/{patientId}/exams/{examId}/file: binário autenticado.
+Manual de consumo para o frontend: `docs/MANUAL_INTEGRACAO_PRONTUARIO.md`. Guia original: `doc/integracao-prontuario-backend.md` no repositório do frontend.
 
-As estruturas de anamnese mantêm os campos do guia. Respostas em responses usam `{"answer":"Não","details":null}`. As duas anamneses permanecem armazenadas mesmo quando o tipo selecionado muda.
+- GET /anamnesis/details/{patientId}: anamnese do paciente; se ainda não existir, devolve uma vazia (`id: null`, `selectedType: ADULTO`, todas as perguntas com `answer: null, details: ""`).
+- POST /anamnesis/save: upsert com `patientId`, `selectedType` (ADULTO/PEDIATRICO), `adult` e `pediatric`. Respostas em MAIÚSCULAS sem acento (SIM, NAO, NAO_SEI, POUCO, PEITO, MAMADEIRA ou null), validadas contra o catálogo de perguntas. Paciente inativo → 409 PATIENT_INACTIVE.
+- GET /exam/list?patientId={id}: metadados dos exames, do mais recente para o mais antigo, sem os removidos.
+- POST /exam/upload: multipart/form-data com patientId, type, date (não futura), notes opcional e `files` repetido (1 a 10). Tudo ou nada.
+- GET /exam/{id}/file: binário autenticado (sem envelope), `Content-Disposition: inline`.
+- DELETE /exam/delete/{id}: remoção lógica; devolve `true`.
+- Histórico de atendimentos: GET /appointment/list?patientId={id} (start/end opcionais, ordenado por start desc, inclui atendimentos avulsos com CPF correspondente e `professionalName`).
 
-Arquivos: PDF, PNG, JPEG, GIF e WebP; máximo 10 MB. SVG não é aceito. O tipo é identificado pela assinatura do conteúdo, não pela extensão. Os bytes ficam em LONGBLOB no banco e são removidos com o anexo, sem arquivos públicos em disco.
+Arquivos: PDF, PNG, JPEG, GIF, WebP e BMP; máximo 10 MB por arquivo (`app.exam.max-file-size-mb`). SVG não é aceito. O tipo é identificado pela assinatura do conteúdo, não pela extensão. Os arquivos ficam em disco na pasta `app.exam.storage-dir` (env `EXAM_STORAGE_DIR`, padrão `data/exams`) com nome UUID; o banco guarda só a chave. Na remoção lógica o arquivo físico é mantido.
 
 O campo url é relativo à API: para imagem/link, prefixe VITE_API_URL; não use a origem do frontend. Em downloads via Axios use responseType=blob. Não defina manualmente Content-Type ao enviar FormData (o navegador precisa incluir o boundary).
 
