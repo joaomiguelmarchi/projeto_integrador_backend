@@ -5,6 +5,7 @@ import jakarta.transaction.Transactional
 import jakarta.persistence.LockModeType
 import org.pi.model.*
 import org.pi.service.ProcedureItems
+import org.pi.usecase.AccountUseCase
 import org.pi.utils.*
 import java.time.LocalDateTime
 
@@ -14,6 +15,7 @@ class AppointmentRepository(
     private val patients: PatientRepositoryJPA,
     private val users: UserRepositoryJPA,
     private val items: ProcedureItems,
+    private val accounts: AccountUseCase,
 ) {
     private val statuses = mapOf(1 to "PENDENTE", 2 to "CANCELADO", 3 to "CONFIRMADO", 4 to "REALIZADO")
 
@@ -22,6 +24,7 @@ class AppointmentRepository(
         val entity = AppointmentJPA()
         applyChanges(entity, body)
         appointments.persistAndFlush(entity)
+        accounts.sync(entity, snapshot(entity))
         return dto(entity)
     }
     @Transactional
@@ -37,11 +40,14 @@ class AppointmentRepository(
     fun update(body: Appointment): Appointment {
         val entity = entity(body.id ?: invalid("ID é obrigatório."))
         applyChanges(entity, body)
+        accounts.sync(entity, snapshot(entity))
         return dto(entity)
     }
     @Transactional
     fun softDelete(id: Int): Boolean {
-        entity(id).statusCode = 2
+        val entity = entity(id)
+        entity.statusCode = 2
+        accounts.sync(entity, snapshot(entity))
         return true
     }
     @Transactional
@@ -49,6 +55,7 @@ class AppointmentRepository(
         val entity = entity(id)
         entity.statusCode = statusCode(body.status)
         checkConflict(entity)
+        accounts.sync(entity, snapshot(entity))
         return dto(entity)
     }
     @Transactional

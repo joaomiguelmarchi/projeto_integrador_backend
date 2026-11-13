@@ -1,0 +1,155 @@
+package org.pi.usecase
+
+import jakarta.enterprise.context.ApplicationScoped
+import jakarta.persistence.EntityManager
+import jakarta.persistence.LockModeType
+import jakarta.transaction.Transactional
+import org.pi.model.*
+import org.pi.repository.*
+import org.pi.utils.*
+import org.pi.utils.entities.DefaultResponse
+import java.math.BigDecimal
+import java.math.RoundingMode
+import java.time.LocalDate
+import java.time.ZoneId
+
+@ApplicationScoped
+class AccountUseCase(private val em: EntityManager) {
+    private val statuses = setOf("PENDENTE", "FATURADO", "INATIVO")
+
+    @Transactional
+    fun list(status: String?, patientId: Int?): DefaultResponse<List<ApiAccount>> {
+        if (status != null && status !in statuses) invalid("Status de conta inválido.")
+        val accounts = em.createQuery("from AccountJPA order by generatedAt desc, id desc", AccountJPA::class.java).resultList
+            .filter { (status == null || it.status == status) && (patientId == null || it.patient?.id == patientId) }
+        return DefaultResponse(accounts.map { dto(it) })
+    }
+    @Transactional
+    fun debtors(): DefaultResponse<List<ApiAccount>> {
+        val today = today()
+        val accounts = em.createQuery("from AccountJPA where status <> 'INATIVO'", AccountJPA::class.java).resultList
+            .mapNotNull { account -> oldestOverdue(account, today)?.let { account to it } }
+            .sortedBy { it.second }
+        return DefaultResponse(accounts.map { dto(it.first) })
+    }
+    @Transactional
+    fun details(id: Long) = DefaultResponse(dto(find(id)))
+
+    @Transactional
+    fun invoice(id: Long, body: InvoiceRequest?): DefaultResponse<ApiAccount> {
+        val account = find(id, lock = true)
+        if (account.status != "PENDENTE") invalidStatus("Apenas contas pendentes podem ser faturadas.")
+        if (body?.installments != null || body?.firstDueDate != null) {
+            val installments = body.installments ?: 1
+            if (installments !in 1..24) invalid("O número de parcelas deve estar entre 1 e 24.")
+            val total = total(account)
+            if (total.movePointRight(2).toBigInteger() < installments.toBigInteger()) invalid("Valor insuficiente para o número de parcelas.")
+            val first = body.firstDueDate ?: today()
+            account.payments.removeAll { it.status == "PENDENTE" }
+            val base = total.divide(BigDecimal(installments), 2, RoundingMode.DOWN)
+            val number = (account.payments.maxOfOrNull { it.installmentNumber } ?: 0)
+            repeat(installments) { index ->
+                val value = if (index == installments - 1) total - base * BigDecimal(installments - 1) else base
+                account.payments.add(payment(account, number + index + 1, first.plusMonths(index.toLong()), value))
+            }
+        }
+        account.status = "FATURADO"
+        account.invoicedAt = today()
+        em.flush()
+        return DefaultResponse(dto(account))
+    }
+
+    @Transactional
+    fun pay(id: Long, paymentId: Long, body: PayRequest?): DefaultResponse<ApiAccount> {
+        val account = find(id, lock = true)
+        val paidAt = body?.paidAt ?: today()
+        if (paidAt.isAfter(today())) invalid("A data de pagamento não pode ser futura.")
+        if (account.status != "FATURADO") invalidStatus("Pagamentos só podem ser registrados em contas faturadas.")
+        val payment = account.payments.firstOrNull { it.id == paymentId }
+            ?: throw ApiException(404, "PAYMENT_NOT_FOUND", "Parcela não encontrada.")
+        if (payment.status == "PAGO") throw ApiException(409, "PAYMENT_ALREADY_PAID", "Esta parcela já foi paga.")
+        payment.status = "PAGO"
+        payment.paidAt = paidAt
+        return DefaultResponse(dto(account))
+    }
+
+    @Transactional
+    fun delete(id: Long): DefaultResponse<Boolean> {
+        val account = find(id, lock = true)
+        if (account.status == "INATIVO") invalidStatus("Esta conta já está inativa.")
+        inactivate(account)
+        return DefaultResponse(true)
+    }
+
+    /** Keeps the account in sync with the appointment status; called inside the appointment's transaction. */
+    fun sync(appointment: AppointmentJPA, items: List<ProcedureItem>) {
+        val existing = em.createQuery("from AccountJPA where appointment.id = :id", AccountJPA::class.java)
+            .setParameter("id", appointment.id).resultList.firstOrNull()
+        if (appointment.statusCode == 4) {
+            if (existing == null) create(appointment, items)
+        } else if (existing != null && existing.status == "PENDENTE") inactivate(existing)
+    }
+
+    private fun create(appointment: AppointmentJPA, items: List<ProcedureItem>) {
+        val account = AccountJPA()
+        account.appointment = appointment
+        account.patient = appointment.patient
+        account.patientName = appointment.patientName ?: appointment.patient?.name ?: appointment.title
+        account.generatedAt = today()
+        items.groupBy { Triple(it.procedureId, it.description!!, it.value!!) }.forEach { (key, group) ->
+            account.procedures.add(AccountProcedureJPA().also {
+                it.account = account
+                it.procedureId = key.first
+                it.description = key.second
+                it.unitValue = key.third
+                it.quantity = group.size
+            })
+        }
+        em.persist(account)
+        val total = total(account)
+        if (total.signum() > 0) account.payments.add(payment(account, 1, today(), total))
+        em.flush()
+    }
+    private fun payment(account: AccountJPA, number: Int, dueDate: LocalDate, value: BigDecimal) = AccountPaymentJPA().also {
+        it.account = account
+        it.installmentNumber = number
+        it.dueDate = dueDate
+        it.value = value
+    }
+    private fun inactivate(account: AccountJPA) {
+        account.status = "INATIVO"
+        account.inactivatedAt = today()
+    }
+    private fun find(id: Long, lock: Boolean = false) =
+        (if (lock) em.find(AccountJPA::class.java, id, LockModeType.PESSIMISTIC_WRITE) else em.find(AccountJPA::class.java, id))
+            ?: throw ApiException(404, "ACCOUNT_NOT_FOUND", "Conta não encontrada.")
+    private fun invalidStatus(message: String): Nothing = throw ApiException(409, "ACCOUNT_INVALID_STATUS", message)
+    private fun today(): LocalDate = LocalDate.now(ZoneId.of("America/Sao_Paulo"))
+    private fun total(account: AccountJPA) =
+        account.procedures.fold(BigDecimal.ZERO) { sum, it -> sum + it.unitValue * BigDecimal(it.quantity) }.setScale(2)
+    private fun overdue(account: AccountJPA, today: LocalDate) =
+        account.payments.filter { it.status == "PENDENTE" && it.dueDate.isBefore(today) }
+    private fun oldestOverdue(account: AccountJPA, today: LocalDate) = overdue(account, today).minOfOrNull { it.dueDate }
+
+    private fun dto(account: AccountJPA): ApiAccount {
+        val today = today()
+        val sum = { payments: List<AccountPaymentJPA> -> payments.fold(BigDecimal.ZERO) { s, it -> s + it.value }.setScale(2) }
+        val patient = account.patient
+        val phone = listOfNotNull(patient?.phoneNumber, patient?.commercialPhoneNumber, patient?.homePhoneNumber)
+            .firstOrNull { it.isNotBlank() }
+        return ApiAccount(
+            id = account.id, code = "CTA-%06d".format(account.id), status = account.status,
+            generatedAt = account.generatedAt, invoicedAt = account.invoicedAt,
+            patientId = patient?.id, patientName = account.patientName, patientPhone = phone,
+            appointmentId = account.appointment.id, appointmentCode = "#%07d".format(account.appointment.id),
+            totalValue = total(account),
+            paidValue = sum(account.payments.filter { it.status == "PAGO" }),
+            openValue = sum(account.payments.filter { it.status == "PENDENTE" }),
+            overdueValue = if (account.status == "INATIVO") BigDecimal.ZERO.setScale(2) else sum(overdue(account, today)),
+            procedures = account.procedures.map { ApiAccountProcedure(it.id, it.procedureId, it.description, it.quantity, it.unitValue) },
+            payments = account.payments.sortedBy { it.installmentNumber }.map {
+                ApiAccountPayment(it.id, it.installmentNumber, it.dueDate, it.value, it.status, it.paidAt)
+            },
+        )
+    }
+}
