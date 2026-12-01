@@ -14,7 +14,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 
 @ApplicationScoped
-class AccountUseCase(private val em: EntityManager) {
+class AccountUseCase(private val em: EntityManager, private val procedureItems: org.pi.service.ProcedureItems) {
     private val statuses = setOf("PENDENTE", "FATURADO", "INATIVO")
 
     @Transactional
@@ -27,7 +27,7 @@ class AccountUseCase(private val em: EntityManager) {
     @Transactional
     fun debtors(): DefaultResponse<List<ApiAccount>> {
         val today = today()
-        val accounts = em.createQuery("from AccountJPA where status <> 'INATIVO'", AccountJPA::class.java).resultList
+        val accounts = em.createQuery("from AccountJPA where status = 'FATURADO'", AccountJPA::class.java).resultList
             .mapNotNull { account -> oldestOverdue(account, today)?.let { account to it } }
             .sortedBy { it.second }
         return DefaultResponse(accounts.map { dto(it.first) })
@@ -39,18 +39,19 @@ class AccountUseCase(private val em: EntityManager) {
     fun invoice(id: Long, body: InvoiceRequest?): DefaultResponse<ApiAccount> {
         val account = find(id, lock = true)
         if (account.status != "PENDENTE") invalidStatus("Apenas contas pendentes podem ser faturadas.")
-        if (body?.installments != null || body?.firstDueDate != null) {
-            val installments = body.installments ?: 1
+        val installments = body?.installments ?: invalid("Informe a quantidade de parcelas.")
+        val dates = body.dueDates ?: invalid("Informe os vencimentos.")
+        if (dates.size != installments || dates.any { it == null }) invalid("Informe um vencimento para cada parcela.")
+        run {
             if (installments !in 1..24) invalid("O número de parcelas deve estar entre 1 e 24.")
             val total = total(account)
             if (total.movePointRight(2).toBigInteger() < installments.toBigInteger()) invalid("Valor insuficiente para o número de parcelas.")
-            val first = body.firstDueDate ?: today()
             account.payments.removeAll { it.status == "PENDENTE" }
             val base = total.divide(BigDecimal(installments), 2, RoundingMode.DOWN)
             val number = (account.payments.maxOfOrNull { it.installmentNumber } ?: 0)
             repeat(installments) { index ->
                 val value = if (index == installments - 1) total - base * BigDecimal(installments - 1) else base
-                account.payments.add(payment(account, number + index + 1, first.plusMonths(index.toLong()), value))
+                account.payments.add(payment(account, number + index + 1, dates[index]!!, value))
             }
         }
         account.status = "FATURADO"
@@ -81,23 +82,66 @@ class AccountUseCase(private val em: EntityManager) {
         return DefaultResponse(true)
     }
 
+    @Transactional
+    fun reactivate(id: Long): DefaultResponse<ApiAccount> {
+        val account = inactiveAccount(id)
+        account.status = if (account.invoicedAt == null) "PENDENTE" else "FATURADO"
+        account.inactivatedAt = null
+        return DefaultResponse(dto(account))
+    }
+
+    @Transactional
+    fun deletePermanent(id: Long): DefaultResponse<Boolean> {
+        val account = inactiveAccount(id)
+        if (account.invoicedAt != null) invalidStatus("Contas já faturadas não podem ser excluídas.")
+        em.remove(account)
+        return DefaultResponse(true)
+    }
+
+    private fun inactiveAccount(id: Long): AccountJPA {
+        val account = find(id, lock = true)
+        if (account.status != "INATIVO") invalidStatus("A conta precisa estar inativa.")
+        return account
+    }
+
     /** Keeps the account in sync with the appointment status; called inside the appointment's transaction. */
     fun sync(appointment: AppointmentJPA, items: List<ProcedureItem>) {
-        val existing = em.createQuery("from AccountJPA where appointment.id = :id", AccountJPA::class.java)
-            .setParameter("id", appointment.id).resultList.firstOrNull()
-        // 3 = CONFIRMADO, 4 = REALIZADO: ambos geram a conta (uma única por atendimento).
-        if (appointment.statusCode in setOf(3, 4)) {
-            if (existing == null) create(appointment, items)
-        } else if (existing != null && existing.status == "PENDENTE") inactivate(existing)
+        if (appointment.statusCode != 4) {
+            if (appointment.quotation == null && appointment.statusCode == 2) {
+                em.createQuery("from AccountJPA where appointment.id = :id and quotation is null and status = 'PENDENTE'", AccountJPA::class.java)
+                    .setParameter("id", appointment.id).resultList.forEach { inactivate(it) }
+            }
+            return
+        }
+        // Sessões antigas guardavam somente o código do orçamento nas observações.
+        val legacyId = appointment.notes?.lineSequence()?.mapNotNull {
+            Regex("Agendamento gerado a partir do orçamento #([0-9]+)\\.").matchEntire(it.trim())?.groupValues?.get(1)?.toLongOrNull()
+        }?.firstOrNull()
+        val quotation = appointment.quotation ?: legacyId?.let { id ->
+            em.find(QuotationJPA::class.java, id, LockModeType.PESSIMISTIC_WRITE)?.takeIf { it.patient?.id == appointment.patient?.id }
+        }
+        if (quotation != null) {
+            em.lock(quotation, LockModeType.PESSIMISTIC_WRITE)
+            if (quotation.status != "APROVADO") invalid("A realização exige orçamento aprovado.")
+            appointment.quotation = quotation
+            val existing = em.createQuery("from AccountJPA where quotation.id = :id or appointment.quotation.id = :id or (appointment.quotation is null and appointment.notes = :origin)", AccountJPA::class.java)
+                .setParameter("origin", "Agendamento gerado a partir do orçamento #%07d.".format(quotation.id))
+                .setParameter("id", quotation.id).setLockMode(LockModeType.PESSIMISTIC_WRITE).resultList
+            if (existing.isNotEmpty()) return
+        } else if (em.createQuery("select count(a) from AccountJPA a where a.appointment.id = :id", Long::class.javaObjectType)
+            .setParameter("id", appointment.id).singleResult > 0) return
+        create(appointment, items)
     }
 
     private fun create(appointment: AppointmentJPA, items: List<ProcedureItem>) {
         val account = AccountJPA()
+        account.quotation = appointment.quotation
         account.appointment = appointment
         account.patient = appointment.patient
         account.patientName = appointment.patientName ?: appointment.patient?.name ?: appointment.title
         account.generatedAt = today()
-        items.groupBy { Triple(it.procedureId, it.description!!, it.value!!) }.forEach { (key, group) ->
+        val budgetItems = appointment.quotation?.let { procedureItems.decode(it.proceduresJson) } ?: items
+        budgetItems.groupBy { Triple(it.procedureId, it.description!!, it.value!!) }.forEach { (key, group) ->
             account.procedures.add(AccountProcedureJPA().also {
                 it.account = account
                 it.procedureId = key.first
@@ -117,8 +161,6 @@ class AccountUseCase(private val em: EntityManager) {
             })
         }
         em.persist(account)
-        val total = total(account)
-        if (total.signum() > 0) account.payments.add(payment(account, 1, today(), total))
         em.flush()
     }
     private fun payment(account: AccountJPA, number: Int, dueDate: LocalDate, value: BigDecimal) = AccountPaymentJPA().also {
@@ -153,12 +195,16 @@ class AccountUseCase(private val em: EntityManager) {
             generatedAt = account.generatedAt, invoicedAt = account.invoicedAt,
             patientId = patient?.id, patientName = account.patientName, patientPhone = phone,
             appointmentId = account.appointment.id, appointmentCode = "#%07d".format(account.appointment.id),
-            quotationId = account.appointment.quotation?.id,
+            paymentMethod = account.paymentMethod,
+            quotationId = account.quotation?.id ?: account.appointment.quotation?.id,
             totalValue = total(account),
             paidValue = sum(account.payments.filter { it.status == "PAGO" }),
-            openValue = sum(account.payments.filter { it.status == "PENDENTE" }),
-            overdueValue = if (account.status == "INATIVO") BigDecimal.ZERO.setScale(2) else sum(overdue(account, today)),
-            procedures = account.procedures.map { ApiAccountProcedure(it.id, it.procedureId, it.description, it.quantity, it.unitValue) },
+            openValue = if (account.status == "PENDENTE") total(account) else sum(account.payments.filter { it.status == "PENDENTE" }),
+            overdueValue = if (account.status != "FATURADO") BigDecimal.ZERO.setScale(2) else sum(overdue(account, today)),
+            procedures = (account.quotation ?: account.appointment.quotation)?.let { quotation ->
+                procedureItems.decode(quotation.proceduresJson).groupBy { Triple(it.procedureId, it.description!!, it.value!!) }
+                    .entries.mapIndexed { index, (item, rows) -> ApiAccountProcedure(index.toLong() + 1, item.first, item.second, rows.size, item.third) }
+            } ?: account.procedures.map { ApiAccountProcedure(it.id, it.procedureId, it.description, it.quantity, it.unitValue) },
             payments = account.payments.sortedBy { it.installmentNumber }.map {
                 ApiAccountPayment(it.id, it.installmentNumber, it.dueDate, it.value, it.status, it.paidAt)
             },

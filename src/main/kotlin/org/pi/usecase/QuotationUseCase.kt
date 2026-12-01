@@ -44,6 +44,7 @@ class QuotationUseCase(
     @Transactional
     fun edit(body: Quotation): DefaultResponse<Quotation> {
         val entity = entity(body.id ?: invalid("ID é obrigatório."))
+        if (entity.status == "APROVADO") invalid("Reabra o orçamento antes de editar.")
         apply(entity, body)
         return DefaultResponse(dto(entity))
     }
@@ -66,6 +67,16 @@ class QuotationUseCase(
     private fun transition(entity: QuotationJPA, status: String) {
         if (status !in setOf("PENDENTE", "APROVADO", "REJEITADO", "INATIVO")) invalid("Status de orçamento inválido.")
         if (status != entity.status) {
+            if (entity.id != 0L && (status == "PENDENTE" || entity.status == "APROVADO")) {
+                val origin = "Agendamento gerado a partir do orçamento #%07d.".format(entity.id)
+                val sessions = em.createQuery("from AppointmentJPA where quotation.id = :id or (quotation is null and notes = :origin)", AppointmentJPA::class.java)
+                    .setParameter("id", entity.id).setParameter("origin", origin).setLockMode(LockModeType.PESSIMISTIC_WRITE).resultList
+                val billed = em.createQuery("select count(a) from AccountJPA a where a.quotation.id = :id or a.appointment.quotation.id = :id or (a.appointment.quotation is null and a.appointment.notes = :origin)", Long::class.javaObjectType)
+                    .setParameter("id", entity.id).setParameter("origin", origin).singleResult
+                if (sessions.any { it.statusCode == 4 } || billed > 0)
+                    conflict("Este orçamento possui atendimento realizado ou conta gerada e não pode ser reaberto ou inativado.")
+                if (status == "PENDENTE" && entity.status != "INATIVO") sessions.filter { it.statusCode in setOf(1, 3) }.forEach { it.statusCode = 2 }
+            }
             if (entity.status == "INATIVO" && status != "PENDENTE") invalid("Reative o orçamento como pendente.")
             if (status in setOf("APROVADO", "REJEITADO") && entity.status != "PENDENTE")
                 invalid("Somente orçamentos pendentes podem ser aprovados ou rejeitados.")

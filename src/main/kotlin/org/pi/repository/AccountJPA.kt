@@ -21,6 +21,10 @@ class AccountJPA {
     var status: String = "PENDENTE"
     @Column(nullable = false)
     var generatedAt: LocalDate = LocalDate.now()
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "quotation_id", unique = true)
+    var quotation: QuotationJPA? = null
+    var paymentMethod: String? = null
     var invoicedAt: LocalDate? = null
     var inactivatedAt: LocalDate? = null
     @OneToMany(mappedBy = "account", cascade = [CascadeType.ALL], orphanRemoval = true)
