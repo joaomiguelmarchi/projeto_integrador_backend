@@ -67,9 +67,8 @@ class QuotationAppointmentFlowTest {
         val listed = request(cookie).get("/quotation/list").jsonPath().getList<Map<String, Any>>("data").first { (it["id"] as Number).toLong() == pendingId }
         assertEquals(appointmentId, listed["appointmentId"])
 
-        // Apenas um agendamento ativo por orçamento.
-        request(cookie).body(schedule(2)).post("/quotation/$pendingId/appointment").then().statusCode(409)
-            .body("error.code", equalTo("QUOTATION_ALREADY_SCHEDULED"))
+        val secondId = request(cookie).body(schedule(2)).post("/quotation/$pendingId/appointment").then().statusCode(200)
+            .extract().jsonPath().getInt("data.id")
 
         request(cookie).body(mapOf("status" to "REALIZADO")).patch("/appointment/$appointmentId/status").then().statusCode(200)
         val accountId = (accountOf(cookie, appointmentId)["id"] as Number).toLong()
@@ -77,10 +76,13 @@ class QuotationAppointmentFlowTest {
         assertEquals("PENDENTE", account.getString("data.status"))
         assertEquals(pendingId, account.getLong("data.quotationId"))
         assertEquals(120f, account.getFloat("data.totalValue"))
-        assertEquals(3, account.getList<Any>("data.procedures").size)
-        assertEquals("Desconto do orçamento #%07d".format(pendingId), account.getString("data.procedures[2].description"))
-        assertEquals(-30f, account.getFloat("data.procedures[2].unitValue"))
-        assertEquals(listOf(120f), account.getList<Float>("data.payments.value"))
+        assertEquals(2, account.getList<Any>("data.procedures").size)
+        assertTrue(account.getList<Float>("data.payments.value").isEmpty())
+        request(cookie).patch("/quotation/$pendingId/reopen").then().statusCode(409)
+        assertEquals("PENDENTE", request(cookie).get("/appointment/details/$secondId").jsonPath().getString("data.status"))
+        request(cookie).body(mapOf("status" to "REALIZADO")).patch("/appointment/$secondId/status").then().statusCode(200)
+        val linked = request(cookie).get("/account/list").jsonPath().getList<Map<String, Any?>>("data").filter { (it["quotationId"] as? Number)?.toLong() == pendingId }
+        assertEquals(1, linked.size)
     }
 
     @Test fun cancelledAppointmentAllowsNewScheduleAndQuotationWithoutItems() {
@@ -101,10 +103,10 @@ class QuotationAppointmentFlowTest {
         request(cookie).body(mapOf("status" to "REALIZADO")).patch("/appointment/$second/status").then().statusCode(200)
         val account = accountOf(cookie, second)
         assertEquals(80f, (account["totalValue"] as Number).toFloat())
-        assertEquals(1, (account["procedures"] as List<*>).size)
+        assertTrue((account["procedures"] as List<*>).isEmpty())
     }
 
-    @Test fun confirmedAppointmentCreatesPendingAccountOnce() {
+    @Test fun onlyRealizedAppointmentCreatesAccount() {
         val cookie = signup("quotation-flow3@example.com")
         val id = approvedQuotation(cookie, mapOf("patientName" to "Confirmado", "totalValue" to 60))
         val appointmentId = request(cookie).body(schedule(5)).post("/quotation/$id/appointment").then().statusCode(200)
@@ -115,17 +117,8 @@ class QuotationAppointmentFlowTest {
         assertEquals(0, countAccounts())
 
         request(cookie).body(mapOf("status" to "CONFIRMADO")).patch("/appointment/$appointmentId/status").then().statusCode(200)
-        val account = accountOf(cookie, appointmentId)
-        assertEquals("PENDENTE", account["status"])
-        assertEquals(60f, (account["totalValue"] as Number).toFloat())
-
-        // CONFIRMADO → REALIZADO mantém a mesma conta.
+        assertEquals(0, countAccounts())
         request(cookie).body(mapOf("status" to "REALIZADO")).patch("/appointment/$appointmentId/status").then().statusCode(200)
         assertEquals(1, countAccounts())
-        assertEquals(account["id"], accountOf(cookie, appointmentId)["id"])
-
-        // Voltar para PENDENTE inativa a conta ainda não faturada.
-        request(cookie).body(mapOf("status" to "PENDENTE")).patch("/appointment/$appointmentId/status").then().statusCode(200)
-        assertEquals("INATIVO", accountOf(cookie, appointmentId)["status"])
     }
 }

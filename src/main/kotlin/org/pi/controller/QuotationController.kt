@@ -13,6 +13,7 @@ class QuotationController(private val quotations: QuotationUseCase) {
     @GET @Path("/details/{id}") fun details(@PathParam("id") id: Long) = quotations.details(id)
     @POST @Path("/register") fun register(body: Quotation) = quotations.register(body)
     @POST @Path("/edit") fun edit(body: Quotation) = quotations.edit(body)
+    @PATCH @Path("/{id}/reopen") fun reopen(@PathParam("id") id: Long) = quotations.status(id, StatusChange("PENDENTE"))
     @PATCH @Path("/{id}/status") fun status(@PathParam("id") id: Long, body: StatusChange) = quotations.status(id, body)
     @POST @Path("/{id}/appointment")
     fun appointment(@PathParam("id") id: Long, body: ScheduleChange?) = quotations.appointment(id, body)

@@ -54,17 +54,17 @@ class AccountFlowTest {
         assertEquals("CTA-%06d".format(id), account.getString("data.code"))
         assertEquals("(11) 3333-4444", account.getString("data.patientPhone"))
         assertEquals(100f, account.getFloat("data.totalValue"))
-        assertEquals(1, account.getList<Any>("data.payments").size)
-        val paymentId = account.getLong("data.payments[0].id")
+        assertEquals(0, account.getList<Any>("data.payments").size)
+        val paymentId = 1L
 
         request(cookie).patch("/account/$id/payments/$paymentId/pay").then().statusCode(409)
             .body("error.code", org.hamcrest.Matchers.equalTo("ACCOUNT_INVALID_STATUS"))
         request(cookie).body(mapOf("installments" to 25)).patch("/account/$id/invoice").then().statusCode(400)
-        val invoiced = request(cookie).body(mapOf("installments" to 3, "firstDueDate" to "2026-01-31"))
+        val invoiced = request(cookie).body(mapOf("installments" to 3, "dueDates" to listOf("2026-01-31", "2026-02-12", "2026-03-19")))
             .patch("/account/$id/invoice").then().statusCode(200).extract().jsonPath()
         assertEquals("FATURADO", invoiced.getString("data.status"))
         assertEquals(listOf(33.33f, 33.33f, 33.34f), invoiced.getList<Float>("data.payments.value"))
-        assertEquals(listOf("2026-01-31", "2026-02-28", "2026-03-31"), invoiced.getList<String>("data.payments.dueDate"))
+        assertEquals(listOf("2026-01-31", "2026-02-12", "2026-03-19"), invoiced.getList<String>("data.payments.dueDate"))
         assertEquals(100f, invoiced.getFloat("data.overdueValue"))
         request(cookie).patch("/account/$id/invoice").then().statusCode(409)
 
@@ -100,7 +100,7 @@ class AccountFlowTest {
         val account = request(cookie).get("/account/details/$id").jsonPath()
         assertEquals(130f, account.getFloat("data.totalValue"))
         assertEquals(2, account.getList<Any>("data.procedures").size)
-        request(cookie).patch("/account/$id/invoice").then().statusCode(200)
+        request(cookie).body(mapOf("installments" to 1, "dueDates" to listOf("2026-01-31"))).patch("/account/$id/invoice").then().statusCode(200)
             .body("data.payments.size()", org.hamcrest.Matchers.equalTo(1))
 
         val other = realizedAppointment(cookie, "39053344705", 3, listOf(80))

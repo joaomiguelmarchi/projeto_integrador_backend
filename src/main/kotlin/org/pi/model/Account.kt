@@ -29,6 +29,7 @@ class ApiAccount(
     val patientPhone: String?,
     val appointmentId: Int,
     val appointmentCode: String,
+    val paymentMethod: String?,
     val quotationId: Long?,
     val totalValue: BigDecimal,
     val paidValue: BigDecimal,
@@ -37,5 +38,5 @@ class ApiAccount(
     val procedures: List<ApiAccountProcedure>,
     val payments: List<ApiAccountPayment>,
 )
-class InvoiceRequest(var installments: Int? = null, var firstDueDate: LocalDate? = null)
+class InvoiceRequest(var installments: Int? = null, var dueDates: List<LocalDate?>? = null)
 class PayRequest(var paidAt: LocalDate? = null)

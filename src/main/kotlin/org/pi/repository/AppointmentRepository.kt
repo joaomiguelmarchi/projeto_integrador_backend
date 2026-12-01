@@ -11,6 +11,7 @@ import java.time.LocalDateTime
 
 @ApplicationScoped
 class AppointmentRepository(
+    private val em: jakarta.persistence.EntityManager,
     private val appointments: AppointmentRepositoryJPA,
     private val patients: PatientRepositoryJPA,
     private val users: UserRepositoryJPA,
@@ -23,6 +24,12 @@ class AppointmentRepository(
     fun insert(body: Appointment): Appointment {
         val entity = AppointmentJPA()
         applyChanges(entity, body)
+        body.quotationId?.let { id ->
+            val quotation = em.find(QuotationJPA::class.java, id, LockModeType.PESSIMISTIC_WRITE) ?: missing("Orçamento")
+            if (quotation.status !in setOf("PENDENTE", "APROVADO") || quotation.patient?.id != entity.patient?.id || entity.patient == null)
+                invalid("Orçamento indisponível para este paciente.")
+            entity.quotation = quotation
+        }
         appointments.persistAndFlush(entity)
         accounts.sync(entity, snapshot(entity))
         return dto(entity)
@@ -80,9 +87,6 @@ class AppointmentRepository(
     fun createFromQuotation(quotation: QuotationJPA, body: ScheduleChange): Appointment {
         if (quotation.status != "APROVADO")
             throw ApiException(409, "QUOTATION_NOT_APPROVED", "Somente orçamentos aprovados podem gerar agendamento.")
-        activeForQuotation(quotation.id)?.let {
-            throw ApiException(409, "QUOTATION_ALREADY_SCHEDULED", "Este orçamento já possui o atendimento #%07d ativo.".format(it.id))
-        }
         val patient = quotation.patient
         if (patient != null && patient.statusCode != 0) invalid("Paciente inativo.")
         val entity = AppointmentJPA()
