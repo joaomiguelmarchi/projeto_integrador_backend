@@ -29,6 +29,7 @@ class AppointmentRepository(
             if (quotation.status !in setOf("PENDENTE", "APROVADO") || quotation.patient?.id != entity.patient?.id || entity.patient == null)
                 invalid("Orçamento indisponível para este paciente.")
             entity.quotation = quotation
+            entity.plannedProceduresJson = entity.proceduresJson
         }
         appointments.persistAndFlush(entity)
         accounts.sync(entity, snapshot(entity))
@@ -46,6 +47,31 @@ class AppointmentRepository(
         // Histórico do paciente: mais recente primeiro; agenda: ordem cronológica.
         return (if (patient != null) result.sortedByDescending { it.start } else result.sortedBy { it.start }).map { dto(it) }
     }
+    @Transactional
+    fun clinicalHistory(patientId: Int): List<ClinicalHistoryEntry> {
+        val patient = patients.findById(patientId) ?: patientNotFound()
+        val cpf = patient.document.orEmpty()
+        return appointments.list("statusCode = 4 and (patient.id = ?1 or (patient is null and patientCpf <> '' and patientCpf = ?2)) order by start desc, id desc", patientId, cpf)
+            .map { ClinicalHistoryEntry(dto(it), it.clinicalDescription.orEmpty()) }
+    }
+
+    @Transactional
+    fun clinicalDescription(patientId: Int, id: Int, body: ClinicalDescriptionChange): String {
+        val patient = patients.findById(patientId) ?: patientNotFound()
+        val appointment = entity(id)
+        val linked = appointment.patient?.id == patientId ||
+            (appointment.patient == null && !patient.document.isNullOrBlank() && appointment.patientCpf == patient.document)
+        if (!linked) missing("Atendimento")
+        if (appointment.statusCode != 4) invalid("Somente atendimentos realizados possuem histórico clínico.")
+        val description = body.description ?: invalid("Informe a descrição.")
+        if (description.length > 10000) invalid("A descrição deve ter até 10000 caracteres.")
+        val current = appointment.clinicalDescription.orEmpty()
+        if (current != body.previous && current != description)
+            throw ApiException(409, "CLINICAL_NOTE_CHANGED", "A descrição mudou. Copie seu texto e reabra o histórico antes de salvar.")
+        appointment.clinicalDescription = description
+        return description
+    }
+
     @Transactional
     fun findById(id: Int): Appointment = dto(entity(id))
     @Transactional
@@ -103,6 +129,7 @@ class AppointmentRepository(
                 value = quotation.totalValue, classification = "Orçamento"))
         }
         entity.proceduresJson = items.encode(snapshot)
+        entity.plannedProceduresJson = entity.proceduresJson
         validateDates(entity)
         appointments.persistAndFlush(entity)
         return dto(entity)

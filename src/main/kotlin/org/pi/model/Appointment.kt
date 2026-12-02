@@ -2,6 +2,9 @@ package org.pi.model
 
 import java.time.LocalDateTime
 
+class ClinicalHistoryEntry(val appointment: Appointment, val description: String)
+class ClinicalDescriptionChange(var description: String? = null, var previous: String? = null)
+
 class Appointment(
     var id: Int? = null,
     var title: String? = null,

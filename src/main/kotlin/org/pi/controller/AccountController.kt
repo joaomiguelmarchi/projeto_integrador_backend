@@ -14,6 +14,8 @@ class AccountController(private val accounts: AccountUseCase) {
     @GET @Path("/debtors") fun debtors() = accounts.debtors()
     @GET @Path("/details/{id}") fun details(@PathParam("id") id: Long) = accounts.details(id)
     @PATCH @Path("/{id}/invoice") fun invoice(@PathParam("id") id: Long, body: InvoiceRequest?) = accounts.invoice(id, body)
+    @PATCH @Path("/{id}/payments")
+    fun editPayments(@PathParam("id") id: Long, body: EditPaymentsRequest?) = accounts.editPayments(id, body)
     @PATCH @Path("/{id}/payments/{paymentId}/pay")
     fun pay(@PathParam("id") id: Long, @PathParam("paymentId") paymentId: Long, body: PayRequest?) = accounts.pay(id, paymentId, body)
     @PATCH @Path("/{id}/reactivate") fun reactivate(@PathParam("id") id: Long) = accounts.reactivate(id)

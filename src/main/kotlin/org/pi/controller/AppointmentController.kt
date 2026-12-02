@@ -18,6 +18,11 @@ class AppointmentController(private val appointments: AppointmentUseCase) {
         @QueryParam("end") end: String?,
         @QueryParam("patientId") patientId: String?,
     ) = appointments.list(parse(start), parse(end), patientId?.trim()?.ifEmpty { null }?.let { it.toIntOrNull() ?: invalid("Paciente inválido.") })
+    @GET @Path("/patient/{patientId}/clinical-history")
+    fun clinicalHistory(@PathParam("patientId") patientId: Int) = appointments.clinicalHistory(patientId)
+    @PATCH @Path("/patient/{patientId}/clinical-history/{id}")
+    fun clinicalDescription(@PathParam("patientId") patientId: Int, @PathParam("id") id: Int, body: ClinicalDescriptionChange) =
+        appointments.clinicalDescription(patientId, id, body)
     @GET @Path("/details/{id}") fun details(@PathParam("id") id: Int) = appointments.details(id)
     @DELETE @Path("/delete/{id}") fun delete(@PathParam("id") id: Int) = appointments.delete(id)
     @PATCH @Path("/{id}/status") fun status(@PathParam("id") id: Int, body: StatusChange) = appointments.status(id, body)

@@ -39,4 +39,6 @@ class ApiAccount(
     val payments: List<ApiAccountPayment>,
 )
 class InvoiceRequest(var installments: Int? = null, var dueDates: List<LocalDate?>? = null)
+class EditPaymentsRequest(var pendingIds: List<Long>? = null, var installments: List<InstallmentInput?>? = null)
+class InstallmentInput(var value: BigDecimal? = null, var dueDate: LocalDate? = null)
 class PayRequest(var paidAt: LocalDate? = null)

@@ -29,6 +29,8 @@ class AppointmentJPA {
     var patientCpf: String? = null
     @Lob @Column(columnDefinition = "LONGTEXT")
     var proceduresJson: String? = null
+    @Lob @Column(name = "planned_procedures_json", columnDefinition = "LONGTEXT")
+    var plannedProceduresJson: String? = null
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "professional_user_id")
     var professional: UserJPA? = null
@@ -38,6 +40,8 @@ class AppointmentJPA {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "quotation_id")
     var quotation: QuotationJPA? = null
+    @Lob @Column(name = "clinical_description", columnDefinition = "TEXT")
+    var clinicalDescription: String? = null
     @Version
     var version: Long = 0
 }

@@ -11,6 +11,9 @@ class AppointmentUseCase(private val repository: AppointmentRepository) {
     fun insert(body: Appointment) = DefaultResponse(repository.insert(body))
     fun list(start: LocalDateTime? = null, end: LocalDateTime? = null, patientId: Int? = null) =
         DefaultResponse(repository.findAll(start, end, patientId))
+    fun clinicalHistory(patientId: Int) = DefaultResponse(repository.clinicalHistory(patientId))
+    fun clinicalDescription(patientId: Int, id: Int, body: ClinicalDescriptionChange) =
+        DefaultResponse(repository.clinicalDescription(patientId, id, body))
     fun details(id: Int) = DefaultResponse(repository.findById(id))
     fun edit(body: Appointment) = DefaultResponse(repository.update(body))
     fun delete(id: Int) = DefaultResponse(repository.softDelete(id))

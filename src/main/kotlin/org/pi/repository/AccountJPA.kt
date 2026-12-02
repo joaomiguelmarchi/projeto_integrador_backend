@@ -46,6 +46,8 @@ class AccountProcedureJPA {
     @JoinColumn(name = "account_id")
     lateinit var account: AccountJPA
     var procedureId: Int? = null
+    @Column(name = "extra_appointment_id")
+    var extraAppointmentId: Int? = null
     @Column(nullable = false)
     var description: String = ""
     @Column(nullable = false)

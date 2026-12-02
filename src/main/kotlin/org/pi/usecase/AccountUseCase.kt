@@ -61,6 +61,30 @@ class AccountUseCase(private val em: EntityManager, private val procedureItems: 
     }
 
     @Transactional
+    fun editPayments(id: Long, body: EditPaymentsRequest?): DefaultResponse<ApiAccount> {
+        val account = find(id, lock = true)
+        val pending = account.payments.filter { it.status == "PENDENTE" }
+        if (account.status != "FATURADO" || pending.isEmpty()) invalidStatus("Esta conta não possui parcelas editáveis.")
+        if (body?.pendingIds?.sorted() != pending.map { it.id }.sorted())
+            invalidStatus("Os pagamentos foram alterados. Abra a edição novamente.")
+        val rows = body?.installments ?: invalid("Informe as parcelas.")
+        val paidNumbers = account.payments.filter { it.status == "PAGO" }.map { it.installmentNumber }.toSet()
+        if (rows.size !in 1..(24 - paidNumbers.size)) invalid("Quantidade de parcelas inválida.")
+        val numbers = (1..24).filter { it !in paidNumbers }
+        val replacements = rows.mapIndexed { index, row ->
+            val amount = row?.value ?: invalid("Informe o valor da parcela.")
+            if (amount.signum() <= 0 || amount.stripTrailingZeros().scale() > 2) invalid("Valor de parcela inválido.")
+            payment(account, numbers[index], row.dueDate ?: invalid("Informe o vencimento."), amount)
+        }
+        if (replacements.sumOf { it.value }.compareTo(pending.sumOf { it.value }) != 0)
+            invalid("A soma das parcelas deve corresponder ao saldo em aberto.")
+        account.payments.removeAll(pending.toSet())
+        account.payments.addAll(replacements)
+        em.flush()
+        return DefaultResponse(dto(account))
+    }
+
+    @Transactional
     fun pay(id: Long, paymentId: Long, body: PayRequest?): DefaultResponse<ApiAccount> {
         val account = find(id, lock = true)
         val paidAt = body?.paidAt ?: today()
@@ -127,13 +151,44 @@ class AccountUseCase(private val em: EntityManager, private val procedureItems: 
             val existing = em.createQuery("from AccountJPA where quotation.id = :id or appointment.quotation.id = :id or (appointment.quotation is null and appointment.notes = :origin)", AccountJPA::class.java)
                 .setParameter("origin", "Agendamento gerado a partir do orçamento #%07d.".format(quotation.id))
                 .setParameter("id", quotation.id).setLockMode(LockModeType.PESSIMISTIC_WRITE).resultList
-            if (existing.isNotEmpty()) return
+            val account = if (existing.isEmpty()) create(appointment, items)
+                else existing.firstOrNull { it.status == "PENDENTE" } ?: return
+            syncExtraProcedures(account, appointment, quotation, items)
+            return
         } else if (em.createQuery("select count(a) from AccountJPA a where a.appointment.id = :id", Long::class.javaObjectType)
             .setParameter("id", appointment.id).singleResult > 0) return
         create(appointment, items)
     }
 
-    private fun create(appointment: AppointmentJPA, items: List<ProcedureItem>) {
+    private fun syncExtraProcedures(account: AccountJPA, appointment: AppointmentJPA,
+                                    quotation: QuotationJPA, performed: List<ProcedureItem>) {
+        val planned = procedureItems.decode(appointment.plannedProceduresJson ?: quotation.proceduresJson)
+        fun identity(item: ProcedureItem): Any = item.procedureId ?: item.description.orEmpty()
+        val remaining = planned.groupingBy(::identity).eachCount().toMutableMap()
+        val extras = performed.filter { item ->
+            val key = identity(item)
+            val available = remaining.getOrDefault(key, 0)
+            if (available > 0) remaining[key] = available - 1
+            available == 0
+        }.groupingBy { Triple(it.procedureId, it.description!!, it.value!!.setScale(2)) }.eachCount().toMutableMap()
+        val previous = account.procedures.filter { it.extraAppointmentId == appointment.id }
+        for (row in previous) {
+            val quantity = extras.remove(Triple(row.procedureId, row.description, row.unitValue))
+            if (quantity == null) account.procedures.remove(row) else row.quantity = quantity
+        }
+        for ((key, quantity) in extras) {
+            account.procedures.add(AccountProcedureJPA().also {
+                it.account = account
+                it.extraAppointmentId = appointment.id
+                it.procedureId = key.first
+                it.description = key.second
+                it.unitValue = key.third
+                it.quantity = quantity
+            })
+        }
+    }
+
+    private fun create(appointment: AppointmentJPA, items: List<ProcedureItem>): AccountJPA {
         val account = AccountJPA()
         account.quotation = appointment.quotation
         account.appointment = appointment
@@ -162,6 +217,7 @@ class AccountUseCase(private val em: EntityManager, private val procedureItems: 
         }
         em.persist(account)
         em.flush()
+        return account
     }
     private fun payment(account: AccountJPA, number: Int, dueDate: LocalDate, value: BigDecimal) = AccountPaymentJPA().also {
         it.account = account
@@ -203,7 +259,9 @@ class AccountUseCase(private val em: EntityManager, private val procedureItems: 
             overdueValue = if (account.status != "FATURADO") BigDecimal.ZERO.setScale(2) else sum(overdue(account, today)),
             procedures = (account.quotation ?: account.appointment.quotation)?.let { quotation ->
                 procedureItems.decode(quotation.proceduresJson).groupBy { Triple(it.procedureId, it.description!!, it.value!!) }
-                    .entries.mapIndexed { index, (item, rows) -> ApiAccountProcedure(index.toLong() + 1, item.first, item.second, rows.size, item.third) }
+                    .entries.mapIndexed { index, (item, rows) -> ApiAccountProcedure(index.toLong() + 1, item.first, item.second, rows.size, item.third) } + account.procedures.filter { it.extraAppointmentId != null }.map {
+                        ApiAccountProcedure(-it.id, it.procedureId, it.description, it.quantity, it.unitValue)
+                    }
             } ?: account.procedures.map { ApiAccountProcedure(it.id, it.procedureId, it.description, it.quantity, it.unitValue) },
             payments = account.payments.sortedBy { it.installmentNumber }.map {
                 ApiAccountPayment(it.id, it.installmentNumber, it.dueDate, it.value, it.status, it.paidAt)
