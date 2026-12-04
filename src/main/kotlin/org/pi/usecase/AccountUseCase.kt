@@ -130,7 +130,7 @@ class AccountUseCase(private val em: EntityManager, private val procedureItems: 
     }
 
     /** Keeps the account in sync with the appointment status; called inside the appointment's transaction. */
-    fun sync(appointment: AppointmentJPA, items: List<ProcedureItem>) {
+    fun sync(appointment: AppointmentJPA, items: List<ProcedureItem>, confirmation: String? = null, extraDueDate: LocalDate? = null) {
         if (appointment.statusCode != 4) {
             if (appointment.quotation == null && appointment.statusCode == 2) {
                 em.createQuery("from AccountJPA where appointment.id = :id and quotation is null and status = 'PENDENTE'", AccountJPA::class.java)
@@ -153,12 +153,37 @@ class AccountUseCase(private val em: EntityManager, private val procedureItems: 
                 .setParameter("origin", "Agendamento gerado a partir do orçamento #%07d.".format(quotation.id))
                 .setParameter("id", quotation.id).setLockMode(LockModeType.PESSIMISTIC_WRITE).resultList
             val account = if (existing.isEmpty()) create(appointment, items)
-                else existing.firstOrNull { it.status == "PENDENTE" } ?: return
+                else existing.firstOrNull { it.status != "INATIVO" } ?: return
+            val before = total(account)
             syncExtraProcedures(account, appointment, quotation, items)
+            if (account.status == "FATURADO") {
+                adjustInstallment(account, appointment.id, total(account) - before, confirmation, extraDueDate)
+            }
             return
         } else if (em.createQuery("select count(a) from AccountJPA a where a.appointment.id = :id", Long::class.javaObjectType)
             .setParameter("id", appointment.id).singleResult > 0) return
         create(appointment, items)
+    }
+
+    private fun adjustInstallment(account: AccountJPA, appointmentId: Int, difference: BigDecimal,
+                                  confirmation: String?, extraDueDate: LocalDate?) {
+        if (difference.signum() == 0) return
+        if (difference.signum() < 0) invalidStatus("A redução de uma cobrança já faturada exige revisão financeira.")
+        val pending = account.payments.filter { it.status == "PENDENTE" }.maxByOrNull { it.installmentNumber }
+        fun amount(value: BigDecimal) = "R$ " + value.setScale(2).toPlainString().replace('.', ',')
+        val items = account.procedures.filter { it.extraAppointmentId == appointmentId }
+            .joinToString(", ") { "${it.quantity} × ${it.description}" }
+        val impact = if (pending == null) "Será criada uma parcela adicional. Escolha o vencimento."
+            else "A parcela ${pending.installmentNumber}, com vencimento em ${pending.dueDate}, passará de ${amount(pending.value)} para ${amount(pending.value + difference)}."
+        val preview = "Conta #${account.id} • $items. Acréscimo de ${amount(difference)}. Novo total: ${amount(total(account))}. $impact"
+        if (confirmation != preview) throw ApiException(409,
+            if (pending == null) "EXTRA_DUE_DATE_REQUIRED" else "EXTRA_CONFIRMATION_REQUIRED", preview)
+        if (pending != null) pending.value += difference
+        else {
+            val date = extraDueDate ?: invalid("Informe o vencimento da parcela adicional.")
+            val next = (account.payments.maxOfOrNull { it.installmentNumber } ?: 0) + 1
+            account.payments.add(payment(account, next, date, difference))
+        }
     }
 
     private fun syncExtraProcedures(account: AccountJPA, appointment: AppointmentJPA,
