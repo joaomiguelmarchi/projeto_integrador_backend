@@ -64,6 +64,7 @@ class UserUseCase(
         val separator = if (recoveryUrl.contains("?")) "&" else "?"
         val url = recoveryUrl + separator + "token=" + token
         val escapedUrl = url.replace("&", "&amp;").replace("\"", "&quot;")
+
         mailQueue.push(Email(
             subject = "Recuperação de senha",
             content = """
