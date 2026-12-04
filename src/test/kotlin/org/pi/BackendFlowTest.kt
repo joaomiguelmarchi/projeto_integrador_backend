@@ -32,18 +32,24 @@ class BackendFlowTest {
     @Test fun patientAndProcedureLifecycle() {
         val cookie = signup("lifecycle@example.com")
         val body = patient("Paciente", "529.982.247-25")
+        body.remove("responsible")
         val created = request(cookie).body(body).post("/patient/register").then().statusCode(200).extract().jsonPath()
         val id = created.getInt("data.id")
         assertEquals("paciente@example.com", created.getString("data.email"))
         assertEquals("52998224725", created.getString("data.document"))
+        assertNull(created.getString("data.responsible"))
         assertEquals(0, created.getInt("data.statusCode"))
         request(cookie).body(body).post("/patient/register").then().statusCode(409)
         body["id"] = id
         body["statusCode"] = 1
+        body["responsible"] = "  Maria  "
         request(cookie).body(body).post("/patient/edit").then().statusCode(200)
+        assertEquals("Maria", request(cookie).get("/patient/details/$id").jsonPath().getString("data.responsible"))
         assertEquals(1, request(cookie).get("/patient/details/$id").jsonPath().getInt("data.statusCode"))
         body["statusCode"] = 0
+        body["responsible"] = "  "
         request(cookie).body(body).post("/patient/edit").then().statusCode(200)
+        assertNull(request(cookie).get("/patient/details/$id").jsonPath().getString("data.responsible"))
         request(cookie).delete("/patient/delete/$id").then().statusCode(200)
         assertEquals(1, request(cookie).get("/patient/details/$id").jsonPath().getInt("data.statusCode"))
         request(cookie).get("/patient/details/999999").then().statusCode(404)

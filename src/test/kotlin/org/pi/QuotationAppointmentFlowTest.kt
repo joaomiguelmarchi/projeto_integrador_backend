@@ -47,6 +47,8 @@ class QuotationAppointmentFlowTest {
         request(cookie).body(schedule(1)).post("/quotation/$pendingId/appointment").then().statusCode(409)
             .body("error.code", equalTo("QUOTATION_NOT_APPROVED"))
         request(cookie).body(mapOf("status" to "APROVADO")).patch("/quotation/$pendingId/status").then().statusCode(200)
+        request(cookie).delete("/patient/delete/$patientId").then().statusCode(409)
+        request(cookie).delete("/procedure/delete/${items.first().getValue("procedureId")}").then().statusCode(409)
         // Aprovar não gera agendamento automaticamente.
         assertNull(request(cookie).get("/quotation/details/$pendingId").jsonPath().get<Any?>("data.appointmentId"))
 
@@ -66,6 +68,10 @@ class QuotationAppointmentFlowTest {
         assertEquals(appointmentId, request(cookie).get("/quotation/details/$pendingId").jsonPath().getInt("data.appointmentId"))
         val listed = request(cookie).get("/quotation/list").jsonPath().getList<Map<String, Any>>("data").first { (it["id"] as Number).toLong() == pendingId }
         assertEquals(appointmentId, listed["appointmentId"])
+
+        request(cookie).delete("/quotation/delete/$pendingId").then().statusCode(409)
+        request(cookie).body(mapOf("status" to "INATIVO")).patch("/quotation/$pendingId/status").then().statusCode(409)
+        assertEquals("APROVADO", request(cookie).get("/quotation/details/$pendingId").jsonPath().getString("data.status"))
 
         val secondId = request(cookie).body(schedule(2)).post("/quotation/$pendingId/appointment").then().statusCode(200)
             .extract().jsonPath().getInt("data.id")

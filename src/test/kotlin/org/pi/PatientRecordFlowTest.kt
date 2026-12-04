@@ -99,9 +99,10 @@ class PatientRecordFlowTest {
         body["selectedType"] = "OUTRO"
         json(cookie).body(body).post("/anamnesis/save").then().statusCode(400)
 
-        json(cookie).delete("/patient/delete/$patientId").then().statusCode(200)
+        json(cookie).delete("/patient/delete/$patientId").then().statusCode(409)
+            .body("error.code", org.hamcrest.Matchers.equalTo("CONFLICT"))
         body["selectedType"] = "ADULTO"
-        json(cookie).body(body).post("/anamnesis/save").then().statusCode(409).body("error.code", org.hamcrest.Matchers.equalTo("PATIENT_INACTIVE"))
+        json(cookie).body(body).post("/anamnesis/save").then().statusCode(200)
     }
 
     @Test fun examUploadListDownloadAndDelete() {

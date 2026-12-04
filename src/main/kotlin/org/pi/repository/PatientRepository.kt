@@ -1,9 +1,10 @@
 package org.pi.repository
 
 import jakarta.enterprise.context.ApplicationScoped
+import jakarta.persistence.LockModeType
 import jakarta.transaction.Transactional
 import org.pi.model.Patient
-import org.pi.model.Procedure
+import org.pi.utils.conflict
 import java.util.ArrayList
 
 @ApplicationScoped
@@ -19,7 +20,7 @@ class PatientRepository(
             this.birthday = patient.birthday!!
             this.age = patient.age!!
             this.sex = patient.sex!!
-            this.responsible = patient.responsible!!
+            this.responsible = patient.responsible
             this.document = patient.document!!
             this.address = patient.address!!
             this.addressesNumber = patient.addressesNumber!!
@@ -54,8 +55,10 @@ class PatientRepository(
 
     @Transactional
     fun updatePatient(patient: Patient): Patient {
-        val patientJpa = patientRepositoryJPA.findById(patient.id!!)
+        val patientJpa = patientRepositoryJPA.findById(patient.id!!, LockModeType.PESSIMISTIC_WRITE)
             ?: throw IllegalArgumentException("Patient not found")
+
+        if (patientJpa.statusCode != 1 && patient.statusCode == 1) checkDependencies(patientJpa)
 
         patientJpa.id = patient.id!!
         patientJpa.name = patient.name!!
@@ -64,7 +67,7 @@ class PatientRepository(
         patientJpa.birthday = patient.birthday!!
         patientJpa.age = patient.age!!
         patientJpa.sex = patient.sex!!
-        patientJpa.responsible = patient.responsible!!
+        patientJpa.responsible = patient.responsible
         patientJpa.document = patient.document!!
         patientJpa.address = patient.address!!
         patientJpa.addressesNumber = patient.addressesNumber!!
@@ -81,11 +84,29 @@ class PatientRepository(
 
     @Transactional
     fun deletePatient(id: Int): Boolean {
-        val patientJpa = patientRepositoryJPA.findById(id)
+        val patientJpa = patientRepositoryJPA.findById(id, LockModeType.PESSIMISTIC_WRITE)
             ?: return false
+
+        if (patientJpa.statusCode != 1) checkDependencies(patientJpa)
 
         patientJpa.statusCode = 1
 
         return true
+    }
+
+    private fun checkDependencies(patient: PatientJPA) {
+        val em = patientRepositoryJPA.entityManager
+        val dependencies = listOf(
+            "AppointmentJPA where patient.id = :id and statusCode <> 2" to "agendamento vinculado",
+            "QuotationJPA where patient.id = :id and status <> 'INATIVO'" to "orçamento ativo",
+            "AccountJPA where patient.id = :id and status <> 'INATIVO'" to "conta ativa",
+            "AnamnesisJPA where patient.id = :id" to "anamnese vinculada",
+            "ExamJPA where patient.id = :id and deletedAt is null" to "exame vinculado",
+        )
+        for ((query, description) in dependencies) {
+            val exists = em.createQuery("select id from $query")
+                .setParameter("id", patient.id).setMaxResults(1).resultList.isNotEmpty()
+            if (exists) conflict("Este paciente possui $description e não pode ser inativado.")
+        }
     }
 }

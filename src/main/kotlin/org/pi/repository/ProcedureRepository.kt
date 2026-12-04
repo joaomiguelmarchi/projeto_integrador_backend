@@ -1,14 +1,17 @@
 package org.pi.repository
 
 import jakarta.enterprise.context.ApplicationScoped
+import jakarta.persistence.LockModeType
 import jakarta.transaction.Transactional
 import org.pi.model.Procedure
-import org.pi.model.User
+import org.pi.service.ProcedureItems
+import org.pi.utils.conflict
 import java.util.*
 
 @ApplicationScoped
 class ProcedureRepository(
     private val procedureRepositoryJPA: ProcedureRepositoryJPA,
+    private val items: ProcedureItems,
 ) {
     @Transactional
     fun insertNewProcedure(procedure: Procedure): Procedure {
@@ -43,8 +46,10 @@ class ProcedureRepository(
 
     @Transactional
     fun updateProcedure(procedure: Procedure): Procedure {
-        val procedureJpa = procedureRepositoryJPA.findById(procedure.id!!)
+        val procedureJpa = procedureRepositoryJPA.findById(procedure.id!!, LockModeType.PESSIMISTIC_WRITE)
             ?: throw IllegalArgumentException("Procedure not found")
+
+        if (procedureJpa.statusCode != 1 && procedure.statusCode == 1) checkDependencies(procedureJpa.id)
 
         procedureJpa.id = procedure.id!!
         procedureJpa.name = procedure.name!!
@@ -59,11 +64,39 @@ class ProcedureRepository(
 
     @Transactional
     fun deleteProcedure(id: Int): Boolean {
-        val procedureJpa = procedureRepositoryJPA.findById(id)
+        val procedureJpa = procedureRepositoryJPA.findById(id, LockModeType.PESSIMISTIC_WRITE)
             ?: return false
+
+        if (procedureJpa.statusCode != 1) checkDependencies(id)
 
         procedureJpa.statusCode = 1
 
         return true
     }
+
+    private fun checkDependencies(id: Int) {
+        val em = procedureRepositoryJPA.entityManager
+        val appointmentLink = em.createQuery(
+            "select a.id from AppointmentJPA a join a.procedures p where a.statusCode in (1, 3) and p.id = :id",
+        ).setParameter("id", id).setMaxResults(1).resultList.isNotEmpty()
+        val appointmentItems = "from AppointmentJPA where statusCode in (1, 3)"
+        if (appointmentLink || usesProcedure("select proceduresJson $appointmentItems", id) ||
+            usesProcedure("select plannedProceduresJson $appointmentItems", id)) {
+            conflict("Este procedimento está em uso em um agendamento e não pode ser inativado.")
+        }
+
+        if (usesProcedure("select proceduresJson from QuotationJPA where status in ('PENDENTE', 'APROVADO')", id)) {
+            conflict("Este procedimento está em uso em um orçamento e não pode ser inativado.")
+        }
+
+        val pendingAccount = em.createQuery(
+            "select id from AccountProcedureJPA where procedureId = :id and account.status = 'PENDENTE'",
+        ).setParameter("id", id).setMaxResults(1).resultList.isNotEmpty()
+        if (pendingAccount) conflict("Este procedimento está em uso em uma conta pendente e não pode ser inativado.")
+    }
+
+    private fun usesProcedure(query: String, id: Int): Boolean = procedureRepositoryJPA.entityManager
+        .createQuery(query, String::class.java).resultStream.use { snapshots ->
+            snapshots.anyMatch { snapshot -> items.decode(snapshot).any { it.procedureId == id } }
+        }
 }

@@ -37,7 +37,7 @@ class PatientUseCase(private val patientRepository: PatientRepository, private v
         patient.age = age(patient.birthday)
         patient.sex = required(patient.sex, "Sexo")
         if (patient.sex !in setOf("Masculino", "Feminino", "Outro")) invalid("Sexo inválido.")
-        patient.responsible = required(patient.responsible, "Responsável")
+        patient.responsible = patient.responsible?.takeIf { it.isNotBlank() }?.let { required(it, "Responsável") }
         patient.document = cpf(patient.document)
         patient.address = required(patient.address, "Endereço")
         patient.addressesNumber = patient.addressesNumber?.trim().orEmpty().also {
