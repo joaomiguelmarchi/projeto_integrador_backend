@@ -20,6 +20,7 @@ class AccountUseCase(private val em: EntityManager, private val procedureItems: 
     @Transactional
     fun list(status: String?, patientId: Int?): DefaultResponse<List<ApiAccount>> {
         if (status != null && status !in statuses) invalid("Status de conta inválido.")
+
         val accounts = em.createQuery("from AccountJPA order by generatedAt desc, id desc", AccountJPA::class.java).resultList
             .filter { (status == null || it.status == status) && (patientId == null || it.patient?.id == patientId) }
         return DefaultResponse(accounts.map { dto(it) })
