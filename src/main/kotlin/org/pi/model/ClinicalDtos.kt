@@ -25,5 +25,5 @@ class Quotation(
     /** Somente leitura: atendimento ativo (não cancelado) gerado a partir do orçamento. */
     var appointmentId: Int? = null,
 )
-class StatusChange(var status: String? = null)
+class StatusChange(var status: String? = null, var adjustmentConfirmation: String? = null, var extraDueDate: java.time.LocalDate? = null)
 class ScheduleChange(var start: LocalDateTime? = null, var end: LocalDateTime? = null)

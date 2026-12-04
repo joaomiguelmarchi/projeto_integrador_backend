@@ -6,6 +6,12 @@ import jakarta.persistence.*
 import java.time.LocalDateTime
 
 @Entity
+@Table(name = "agenda_lock")
+class AgendaLock {
+    @Id var id: Int = 1
+}
+
+@Entity
 @Table(name = "appointment")
 class AppointmentJPA {
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY)

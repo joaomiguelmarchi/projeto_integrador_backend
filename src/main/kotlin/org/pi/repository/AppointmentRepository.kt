@@ -93,7 +93,7 @@ class AppointmentRepository(
         val entity = entity(id)
         entity.statusCode = statusCode(body.status)
         checkConflict(entity)
-        accounts.sync(entity, snapshot(entity))
+        accounts.sync(entity, snapshot(entity), body.adjustmentConfirmation, body.extraDueDate)
         return dto(entity)
     }
     @Transactional
@@ -131,6 +131,7 @@ class AppointmentRepository(
         entity.proceduresJson = items.encode(snapshot)
         entity.plannedProceduresJson = entity.proceduresJson
         validateDates(entity)
+        checkConflict(entity)
         appointments.persistAndFlush(entity)
         return dto(entity)
     }
@@ -170,15 +171,17 @@ class AppointmentRepository(
         checkConflict(entity)
     }
     private fun checkConflict(entity: AppointmentJPA) {
-        val professional = entity.professional ?: return
-        // Serialize reservations for the same professional, including concurrent requests.
-        users.findById(professional.id, LockModeType.PESSIMISTIC_WRITE)
         if (entity.statusCode == 2) return
-        val collision = appointments.find("professional.id = ?1 and statusCode <> 2", professional.id)
-            .list<AppointmentJPA>().any {
-                it.id != entity.id && it.start.isBefore(effectiveEnd(entity)) && effectiveEnd(it).isAfter(entity.start)
-            }
-        if (collision) conflict("Profissional já possui atendimento nesse horário.")
+        // Serialize reservations even when the clinic calendar has no appointments yet.
+        em.createNativeQuery("insert into agenda_lock (id) values (1) on duplicate key update id = 1").executeUpdate()
+        val overlaps = em.createQuery(
+            "from AppointmentJPA a where a.id <> :id and a.statusCode <> 2 and a.start < :end " +
+                "and (a.end > :start or (a.end is null and a.start > :legacyStart))",
+            AppointmentJPA::class.java
+        ).setParameter("id", entity.id).setParameter("start", entity.start)
+            .setParameter("end", effectiveEnd(entity)).setParameter("legacyStart", entity.start.minusHours(1))
+            .setLockMode(LockModeType.PESSIMISTIC_WRITE).setMaxResults(1).resultList
+        if (overlaps.isNotEmpty()) conflict("Já existe um atendimento neste horário.")
     }
     private fun snapshot(entity: AppointmentJPA): List<ProcedureItem> =
         if (entity.proceduresJson != null) items.decode(entity.proceduresJson)
