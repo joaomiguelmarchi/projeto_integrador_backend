@@ -30,6 +30,12 @@ class ProcedureUseCase(private val procedureRepository: ProcedureRepository) {
         if (!procedureRepository.deleteProcedure(id)) missing("Procedimento")
         return DefaultResponse(true)
     }
+    @Transactional
+    fun permanentlyDelete(id: Int): DefaultResponse<Boolean> {
+        if (!procedureRepository.deleteInactive(id)) invalid("Apenas procedimentos inativos podem ser excluídos.")
+        return DefaultResponse(true)
+    }
+
     private fun validate(procedure: Procedure) {
         procedure.name = required(procedure.name, "Nome", 100)
         procedure.type = required(procedure.type, "Classificação")
