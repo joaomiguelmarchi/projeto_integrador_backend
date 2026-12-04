@@ -27,6 +27,16 @@ class ProcedureRepository(
         return procedureJpa.toProcedure()
     }
 
+    @Transactional
+    fun deleteInactive(id: Int): Boolean {
+        val entityManager = procedureRepositoryJPA.getEntityManager()
+        val linked = entityManager.createNativeQuery(
+            "select count(*) from appointment_procedure where procedure_id = :id"
+        ).setParameter("id", id).singleResult as Number
+        if (linked.toLong() > 0) org.pi.utils.invalid("Procedimento vinculado a atendimento.")
+        return procedureRepositoryJPA.delete("id = ?1 and statusCode = 1", id) == 1L
+    }
+
     fun findAllProcedures(): List<Procedure> {
         val proceduresJpa = procedureRepositoryJPA.listAll()
         val procedures = ArrayList<Procedure>()

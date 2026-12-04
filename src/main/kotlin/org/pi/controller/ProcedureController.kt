@@ -72,6 +72,11 @@ class ProcedureController(
     }
 
     @DELETE
+    @Path("/permanent/{id}")
+    fun permanentlyDelete(@PathParam("id") id: Int): Response =
+        Response.ok(procedureUseCase.permanentlyDelete(id)).build()
+
+    @DELETE
     @Path("/delete/{id}")
     fun delete(
         @PathParam("id") id: Int,
