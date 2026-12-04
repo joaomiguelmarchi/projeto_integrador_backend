@@ -11,7 +11,10 @@ import jakarta.transaction.Synchronization
 import jakarta.transaction.Status
 
 @Singleton
-class EmailQueue(private val service: EmailService, private val transactions: TransactionSynchronizationRegistry) {
+class EmailQueue(
+    private val service: EmailService,
+    private val transactions: TransactionSynchronizationRegistry,
+) {
     private val queue = LinkedBlockingQueue<Email>()
     private val logger = LoggerFactory.getLogger(javaClass)
     private val worker = Thread({
@@ -36,5 +39,9 @@ class EmailQueue(private val service: EmailService, private val transactions: Tr
             })
         } else queue.put(email)
     }
-    @PreDestroy fun close() { worker.interrupt() }
+
+    @PreDestroy
+    fun close() {
+        worker.interrupt()
+    }
 }

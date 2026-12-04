@@ -63,11 +63,56 @@ class UserUseCase(
         })
         val separator = if (recoveryUrl.contains("?")) "&" else "?"
         val url = recoveryUrl + separator + "token=" + token
+        val escapedUrl = url.replace("&", "&amp;").replace("\"", "&quot;")
         mailQueue.push(Email(
             subject = "Recuperação de senha",
-            content = "<p>Use o link abaixo para redefinir sua senha. Ele expira em 30 minutos.</p>" +
-                "<p><a href=\"" + url.replace("&", "&amp;").replace("\"", "&quot;") + "\">Redefinir senha</a></p>" +
-                "<p>Se você não solicitou a alteração, ignore este e-mail.</p>",
+            content = """
+                <!doctype html>
+                <html lang="pt-BR">
+                <head>
+                  <meta charset="utf-8">
+                  <meta name="viewport" content="width=device-width, initial-scale=1">
+                  <title>Recuperação de senha</title>
+                </head>
+                <body style="margin:0;background-color:#ffffff;font-family:Arial,sans-serif;color:#202344;">
+                  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+                    <tr>
+                      <td align="center" style="padding:20px 12px;">
+                        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:580px;">
+                          <tr>
+                            <td align="center" bgcolor="#101b65" style="padding:34px 24px;border-radius:14px 14px 0 0;color:#ffffff;">
+                              <h1 style="margin:0 0 12px;font-size:28px;line-height:34px;">Recuperação de senha</h1>
+                              <p style="margin:0;color:#d9defa;font-size:15px;line-height:23px;">Recebemos uma solicitação para redefinir sua senha.</p>
+                            </td>
+                          </tr>
+                          <tr>
+                            <td align="center" bgcolor="#f2f3fa" style="padding:32px 24px;border-radius:0 0 14px 14px;">
+                              <p style="margin:0 0 24px;font-size:15px;line-height:23px;">Use o botão abaixo para criar uma nova senha.</p>
+                              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+                                <tr>
+                                  <td align="center" bgcolor="#202142" style="padding:26px 16px;border-radius:12px;color:#ffffff;">
+                                    <p style="margin:0 0 8px;color:#b5beff;font-size:13px;font-weight:bold;letter-spacing:1px;">REDEFINIÇÃO DE SENHA</p>
+                                    <p style="margin:0 0 20px;font-size:15px;line-height:23px;">O link expira em <strong>30 minutos</strong>.</p>
+                                    <table role="presentation" cellspacing="0" cellpadding="0" border="0" align="center">
+                                      <tr>
+                                        <td align="center" bgcolor="#dce0ff" style="border-radius:8px;">
+                                          <a href="$escapedUrl" style="display:inline-block;padding:13px 24px;color:#101b65;font-size:15px;font-weight:bold;text-decoration:none;">Redefinir senha</a>
+                                        </td>
+                                      </tr>
+                                    </table>
+                                  </td>
+                                </tr>
+                              </table>
+                              <p style="margin:24px 0 0;color:#505574;font-size:14px;line-height:22px;">Se você não solicitou a alteração, ignore este e-mail.</p>
+                            </td>
+                          </tr>
+                        </table>
+                      </td>
+                    </tr>
+                  </table>
+                </body>
+                </html>
+            """.trimIndent(),
             to = listOf(user.email), withHtml = true,
         ))
         return DefaultResponse(true)

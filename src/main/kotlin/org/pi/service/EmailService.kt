@@ -26,6 +26,8 @@ class EmailService(
             html = message.content,
         )
 
+        println("Enviando email para ${message.to}")
+
         client.sendEmail(requestObj, "Bearer $apiKey")
     }
 }
